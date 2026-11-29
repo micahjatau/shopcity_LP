@@ -986,7 +986,9 @@ describe('OutboxWorkerRuntime', () => {
         count: jest.fn().mockResolvedValue(2),
       },
     });
-    const fraudProcessor = { processOutboxEvent: jest.fn() };
+    const fraudProcessor = {
+      processOutboxEvent: jest.fn().mockResolvedValue(1),
+    };
     const runtime = new OutboxWorkerRuntime(
       prisma,
       runtimeConfig(),
@@ -1004,6 +1006,8 @@ describe('OutboxWorkerRuntime', () => {
       'tenant-1',
       'outbox-fraud-evaluate',
     );
+    expect(prisma.receiptFindUnique).not.toHaveBeenCalled();
+    expect(prisma.receiptCount).not.toHaveBeenCalled();
   });
 
   it('fails closed when fraud work has no configured processor', async () => {
@@ -1022,12 +1026,20 @@ describe('OutboxWorkerRuntime', () => {
     const runtime = new OutboxWorkerRuntime(prisma, runtimeConfig(), {
       send: jest.fn(),
     });
+    const job = {
+      data: { id: 'outbox-fraud-unconfigured', tenantId: 'tenant-1' },
+      discard: jest.fn(),
+    };
 
-    await expect(
-      runtimeWithHandleJob(runtime).handleJob({
-        data: { id: 'outbox-fraud-unconfigured', tenantId: 'tenant-1' },
-      }),
-    ).rejects.toThrow('Fraud outbox processor is not configured');
+    await expect(runtimeWithHandleJob(runtime).handleJob(job)).rejects.toThrow(
+      'Fraud outbox processor is not configured',
+    );
+
+    expect(prisma.fraudFlagUpsert).not.toHaveBeenCalled();
+    expect(lastOutboxUpdate(prisma.outboxEventUpdateCalls)?.data.status).toBe(
+      'PUBLISHED',
+    );
+    expect(job.discard).not.toHaveBeenCalled();
   });
 
   it('delegates redemption fraud work to the configured processor', async () => {
@@ -1055,7 +1067,9 @@ describe('OutboxWorkerRuntime', () => {
         }),
       },
     });
-    const fraudProcessor = { processOutboxEvent: jest.fn() };
+    const fraudProcessor = {
+      processOutboxEvent: jest.fn().mockResolvedValue(0),
+    };
     const runtime = new OutboxWorkerRuntime(
       prisma,
       runtimeConfig(),

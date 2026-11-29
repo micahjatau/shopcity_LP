@@ -11,46 +11,59 @@ Use this tracker when preparing a spec proposal. Run `npm run proposal:impact --
 
 ## Findings
 
-### 2026-11-26 — Targeted F1 transaction diagnostics
+### 2026-11-28 — Worker bootstrap overlay build follow-up
 
-Before proposing diagnostic-only instrumentation for `CreditExpiryService.expireDueCredit`, GitNexus CLI impact resolved the target exactly to `Method:src/modules/credit-expiry/credit-expiry.service.ts:CreditExpiryService.expireDueCredit#1`: **MEDIUM** risk, 14 impacted symbols (6 direct; 3 at depth 2; 5 at depth 3), 2 affected processes (`ScheduledJobsService.execute` and `src/worker.ts` bootstrap), and 2 modules (Jobs and Scheduled-jobs). Direct dependants include the credit-expiry unit/integration/invariant tests, financial-schema reconciliation integration test, `CreditExpiryWorkerRuntime.runSweep`, and `ScheduledJobsService.execute`. No HIGH/CRITICAL risk. The local index was refreshed after `analyze` found an inconsistent FTS index; `analyze --repair-fts` followed by a full rebuild restored an up-to-date index. GitNexus MCP impact/detect_changes tools are not registered; this is CLI evidence, not an MCP pass. Planned scope is failure-only, sanitized transaction-stage diagnostics plus local full-Preview-schema reproduction; no financial logic changes, live F1 invocation, Cron change, or Production operation.
+After the local build exposed a dependency mismatch between the certified base's `worker.ts`/`worker.spec.ts` and the F0/F10 runtime overlay, pre-change `bootstrapWorker` impact was LOW/exact (1 direct caller in `worker.spec.ts`, 0 affected processes/modules). The two files were aligned to the `e0d48a6` tree's constructor contract; the runtime constructs its existing `FraudService` internally, with no processing behavior change. Candidate overlay scope is 24 paths (the original 21 plus the two worker bootstrap files and the aligned runtime spec). A successful candidate-worktree analysis then reported `bootstrapWorker` LOW/exact (1 direct test caller, 0 processes/modules); build and focused test passed.
+
+### 2026-11-28 — Final candidate-wide detect-changes (refreshed candidate graph)
+
+A full candidate-worktree GitNexus analysis completed successfully at 15:47 local time: 19,850 nodes, 31,668 edges, 604 clusters and 300 flows. `node .gitnexus/run.cjs detect-changes --scope all --repo /tmp/shopcity-workerless-seven-job` then reported **CRITICAL** aggregate risk: 19 files, 59 symbols and 20 affected flows. `gitnexus status` reports the index current for this checkout (commit `a6b1a3f`; uncommitted changes are mapped by `detect-changes`). Example mapped flows include worker bootstrap/publish recovery, fraud processing, scheduled `execute`, and cron SMS gating. Exact upstream results after refresh: `lockDueLots` LOW/exact (10 symbols, 1 direct caller, 1 process); `buildRevalidatedReminderCandidate` HIGH/exact (8 symbols, 1 direct caller, 1 process, 3 modules); scheduled `execute` LOW/exact (6 symbols, 1 direct caller); `OutboxWorkerRuntime` MEDIUM/exact (24 symbols, 10 direct callers, 1 bootstrap process); `recoverAndPublishOnce` LOW/exact (5 symbols, 1 direct caller, bootstrap process); `bootstrapWorker` LOW/exact (1 direct test caller). The HIGH F2 and CRITICAL aggregate results were disclosed. Treat CRITICAL as a blocking human-review finding, not a pass. No commit, remote operation, schedule wiring or activation until every affected flow is independently reviewed.
+
+#### Refreshed symbol/flow review for the CRITICAL aggregate
+
+A direct `LocalBackend.detect_changes(scope: all)` read returned the complete 20-flow list (the CLI formatter displays only 10). Grouped by changed entry point: worker bootstrap `proc_29_bootstrap` (fraud findings) and `proc_31_bootstrap` (publish recovery); fraud-policy handling `proc_33_handlejob`, `proc_34_handlejob`, `proc_64_handlejob`; scheduled `execute` flows `proc_71`, `proc_136`, `proc_137`, `proc_138`, `proc_242`, `proc_243`, `proc_244`, `proc_245`, `proc_246`, `proc_247`, `proc_248`; and cron `run` flows `proc_171`, `proc_293`, `proc_294`, `proc_295` (SMS cutoff/disabled, batch sizing, and claim). The 20 names and each step's symbol/file are in `/tmp/shopcity-detect-all.json`; the graph query confirmed full step sequences.
+
+Fresh individual impacts: `buildRevalidatedReminderCandidate` HIGH/exact (8 impacted, 1 direct, 1 affected top-level process, 3 modules; the direct mapped trace is F2 `proc_247_execute`); `processBatch` MEDIUM/exact (9, 5 direct, 2 processes/modules); `OutboxWorkerRuntime` MEDIUM/exact (24, 10 direct; worker bootstrap); `lockDueLots`, `expireOverdueApprovals`, `processAllBatches`, `captureNextPilotSnapshot`, `execute`, `processFraudEvaluationEvent`, `recoverAndPublishOnce`, `smsIsDisabled`, and `readSmsNotBeforeCutoff` LOW/exact. Constructor lookup was LOW with 0 graph references; that is not a safety proof. Aggregate risk remains **CRITICAL** and is not waived.
+
+Manual review found the F1/F2 and recovery SQL changes are UTC timestamp-bind normalization, with existing business predicates, Nest transactions/locks, and bounded writes retained; integration tests cover timezone/DST and F2 revalidation. The three fraud traces still lead through the same `FraudService` processing/policy paths. Production `src/worker.ts` and `OutboxProcessingModule` explicitly inject `FraudService`; `src/jobs/worker.ts` has only a spec caller in this checkout. Candidate history included a temporary no-processor default-construction regression; the final candidate restores fail-closed injection, and production construction explicitly injects `FraudService`. No unexplained critical production-path business change was found in this review. Release remains blocked on outstanding representative-volume evidence and separate deployment approval.
+
+#### 2026-11-29 — Staged owner-approved manifest
+
+`gitnexus detect-changes --scope staged --repo /tmp/shopcity-workerless-seven-job` on the exact staged manifest (17 modified tracked paths plus 31 added content paths) reported **CRITICAL**, 48 changed files, 281 changed symbols, and 17 affected processes. The larger file/symbol totals include GitNexus-mapped documentation and OpenSpec sections; they do not represent 48 runtime files. The CLI displayed 10 affected processes, with seven omitted by its formatter. The total remains 17, matching the previously reviewed candidate-wide flow count; the displayed paths include the already reviewed publish recovery, delivery-report polling, scheduled execute/retry/financial, SMS-cutoff, and F1 selection flows. No new process count or unexplained execution impact was identified. Owner acceptance of the CRITICAL aggregate and F2 HIGH residual risk applies to this exact local-commit scope; it does not authorize deployment or remote changes. The stage passed `git diff --cached --check` and focused strict OpenSpec validation. The completed full integration suite was not rerun.
+
+### 2026-11-28 — Seven-job local candidate F1/F2 increments
+
+Pre-change candidate graph results: `CreditExpiryService.lockDueLots` LOW/exact (10 impacted, 1 direct; scheduled `execute` flow); `ExpiryReminderService.enqueueDueReminders` LOW/exact (13 impacted, 4 direct, 2 processes: scheduled `execute` and worker `bootstrap`); `buildRevalidatedReminderCandidate` HIGH/exact (8 impacted, 1 direct; scheduled `execute`, 3 modules). The HIGH result was disclosed before editing. F1/F2 edits were constrained to UTC-normalizing timestamp bind parameters in the existing Nest raw queries; no business selection, transaction, lock, financial/SMS write, or downstream policy changed. The new SQL helper symbols do not exist in the indexed graph and were reviewed directly in migration/source/tests.
+
+Post-edit `gitnexus detect-changes --scope all` reported HIGH aggregate risk (14 files, 55 symbols, 14 flows). Visible flows include the existing F0/F10 worker bootstrap/publish recovery, fraud policy handling and SMS cutoff/claim flows, plus F1 `LockDueLots` and F2 `StartOfUtcDay`, `AddDaysUtc`, and `BuildRevalidatedReminderCandidate`. This aggregate spans the F0/F10 overlay and F1/F2 candidate; it is not a symbol-specific F2 risk. The refresh attempt first repaired the FTS indexes, then `gitnexus analyze --force --index-only --skip-agents-md --skip-skills` timed out after 240 seconds; `gitnexus status` still showed the index at base `a6b1a3f`. Therefore the above exact impacts remain pre-change graph results, and detect-changes mapping is a lower-confidence stale-index review, not a refreshed post-change graph. A focused F7 graph impact for `ReportMaterializerService.materialize` was LOW/exact (9 impacted, 3 direct; scheduled `execute` and `materializeNextTenant` flows), while the proposal-level class impact is MEDIUM (29, 12 direct); both are stale-graph context only. The F7 source/writer assessment is recorded separately and retains unconditional materialization. F8 pre-change graph impacts were LOW/exact for `captureNextPilotSnapshot` (6 impacted, 1 direct; `execute`) and `recordPilotOperationsSnapshot` (4 impacted, 2 direct; `execute`). The F8 evidence documents current-bucket upsert refresh semantics and retains unconditional hourly capture; no F8 code changed. F9 pre-change `ScheduledJobsService.execute` impact was LOW/exact (6 impacted symbols, 1 direct caller, no affected processes). The F9 helper remains unindexed as a SQL function; its source behavior, strict-boundary tests, and existing-index evidence are recorded separately, and the Nest bounded delete remains authoritative. The successful 15:37 candidate-worktree analysis and the fresh results in the preceding section supersede this earlier stale-index statement. The candidate remains uncommitted, unwired, local-only, and Preview NO-GO.
 
 ```text
-npm run proposal:impact -- --file src/modules/credit-expiry/credit-expiry.service.ts expireDueCredit
-node .gitnexus/run.cjs impact expireDueCredit --repo shopcity_LP --file src/modules/credit-expiry/credit-expiry.service.ts --include-tests
+gitnexus impact lockDueLots -r /tmp/shopcity-workerless-seven-job --file src/modules/credit-expiry/credit-expiry.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact enqueueDueReminders -r /tmp/shopcity-workerless-seven-job --file src/modules/credit-expiry/expiry-reminder.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact buildRevalidatedReminderCandidate -r /tmp/shopcity-workerless-seven-job --file src/modules/credit-expiry/expiry-reminder.service.ts --direction upstream --include-tests --summary-only
+gitnexus analyze --repair-fts --index-only --skip-agents-md --skip-skills /tmp/shopcity-workerless-seven-job
+gitnexus analyze --force --index-only --skip-agents-md --skip-skills /tmp/shopcity-workerless-seven-job
+gitnexus detect-changes --scope all -r /tmp/shopcity-workerless-seven-job
 ```
 
-### 2026-11-26 — Restore missing credit-lot expiry helper after F1 diagnosis
+### 2026-11-27 — P0 local F0/F10 eligibility and SMS lane
 
-After Preview catalog evidence established that the applied lifecycle triggers call the absent `derive_credit_lot_expires_at(timestamp without time zone)` function, GitNexus impact for the SQL function returned `Target not found` / **UNKNOWN** (not zero); PostgreSQL function bodies are not indexed. Manual catalog/source review is required for this SQL dependency. Test helpers `simulatePreviewDrift`, `applyReconciliationSql`, and `readFixtureState` each report LOW/exact with 1 direct caller and 0 processes/modules. The existing `CreditExpiryService.expireDueCredit` analysis remains MEDIUM/exact with 14 impacted symbols, 6 direct callers, and 2 affected processes (`ScheduledJobsService.execute`, worker bootstrap). Planned correction is a new idempotent forward-only Prisma migration copied exactly from the canonical helper definition, plus a disposable PostgreSQL 17.6 regression that proves SQLSTATE 42883 at the lot-decrement trigger, transaction rollback, and success after restoration. No existing migration is edited/reapplied, no Preview migration is applied, and no live F1/Cron/Production action is included.
+Before the local F10 service change, GitNexus was refreshed and matched the current source HEAD. `processAllBatches` impact was LOW; `ScheduledJobsService.execute` is the direct production caller, while the outbox service also has legacy cron-controller and test callers. No HIGH/CRITICAL risk was reported. The service change keeps the legacy single-lane `processBatch` API intact, skips SMS before claims when disabled, and runs fraud/report lanes independently. F0/F10 SQL helpers and migration are additive and read-only for business rows. The migration does not edit Cron definitions or call the helpers from Preview. Local focused unit/Testcontainers tests cover expiry boundaries, missed F0 recovery, overlapping SKIP LOCKED sweeps, due/retryable/exhausted/stale F10 states, disabled SMS-only backlog, and unchanged SMS rows. Shared migration/index lock review and Preview authorization remain outstanding.
+
+#### Post-change timezone impact review — 2026-11-27
+
+After the UTC-naive timestamp corrections, the GitNexus index was refreshed. Exact upstream results: `expireOverdueApprovals` LOW/exact (12 impacted, 4 direct; `execute` and worker `bootstrap` flows); `claimBatch` LOW/exact (7 impacted, 1 direct; scheduled-job `execute` and cron-controller `run` flows); `recoverAndPublishOnce` LOW/exact (5 impacted, 1 direct; worker `bootstrap` flow); and `processBatch` MEDIUM/exact (9 impacted, 5 direct; scheduled-job `execute` and cron-controller `run` flows across Scheduled-jobs and Outbox-processing). The MEDIUM `processBatch` result is the broadest indexed source impact. No HIGH/CRITICAL result was returned. The newly added SQL helper names are not indexed (`f0_has_eligible_work` lookup returned not found), so their migration/security/query behavior was reviewed manually. After the owner-authorized manifest was staged, `node .gitnexus/run.cjs detect-changes --scope staged --repo shopcity_LP` reported 21 files, 122 symbols, and 5 affected execution flows, MEDIUM risk. Those flows are worker bootstrap/publish recovery, cron SMS cutoff/disabled gating, batch sizing, and claims. The complete staged diff was reviewed; the source changes remain within the reviewed F0/F10/UTC/SMS-safeguard surfaces, and the 21 paths match the approved manifest. No HIGH/CRITICAL result was returned; rerun the staged check if any file changes before commit.
 
 ```text
-npm run proposal:impact -- --file prisma/migrations/20260725_sprint_2_financial_integrity_lifecycle_closure/migration.sql derive_credit_lot_expires_at
-npm run proposal:impact -- --file test/financial-schema-reconciliation.int-spec.ts simulatePreviewDrift
-npm run proposal:impact -- --file test/financial-schema-reconciliation.int-spec.ts applyReconciliationSql
-npm run proposal:impact -- --file test/financial-schema-reconciliation.int-spec.ts readFixtureState
+node .gitnexus/run.cjs impact expireOverdueApprovals --repo shopcity_LP --file src/jobs/approval-expiry.worker.ts --direction upstream --include-tests --summary-only
+node .gitnexus/run.cjs impact claimBatch --repo shopcity_LP --file src/modules/outbox-processing/outbox-processing.service.ts --direction upstream --include-tests --summary-only
+node .gitnexus/run.cjs impact recoverAndPublishOnce --repo shopcity_LP --file src/jobs/outbox-worker.runtime.ts --direction upstream --include-tests --summary-only
+node .gitnexus/run.cjs impact processBatch --repo shopcity_LP --file src/modules/outbox-processing/outbox-processing.service.ts --direction upstream --include-tests --summary-only
+node .gitnexus/run.cjs detect-changes --scope staged --repo shopcity_LP
 ```
 
-### 2026-11-26 — Preview credit-expiry financial-schema reconciliation
-
-Before proposing the Preview-only schema reconciliation, GitNexus upstream impact for `CreditExpiryService.expireDueCredit` resolved exactly to `Method:src/modules/credit-expiry/credit-expiry.service.ts:CreditExpiryService.expireDueCredit#1`: **MEDIUM** risk, 13 impacted symbols (5 direct), 2 affected processes (`ScheduledJobsService.execute` and `src/worker.ts` bootstrap), and the Jobs/Scheduled-jobs modules. Direct dependants include both credit-expiry integration specs, the service spec, `CreditExpiryWorkerRuntime.runSweep`, and `ScheduledJobsService.execute`. No HIGH/CRITICAL result. Database trigger functions are not indexed as symbols, so GitNexus cannot assess their SQL dependency graph; compare the full canonical and Preview PostgreSQL definitions directly. Scope is a forward-only Prisma migration and regression coverage; no `CreditExpiryService` code change, remote migration, F1 retry/activation, Cron change, ledger/lot edit, Production change, or SMS send is authorized.
-
 ```text
-npm run proposal:impact -- --file src/modules/credit-expiry/credit-expiry.service.ts expireDueCredit
-node .gitnexus/run.cjs impact expireDueCredit --direction upstream --repo shopcity_LP --file src/modules/credit-expiry/credit-expiry.service.ts --include-tests
-node .gitnexus/run.cjs impact validate_ledger_entry_commit_state --direction upstream --repo shopcity_LP --include-tests
-```
-
-The final command returned `Target not found` because GitNexus does not index PostgreSQL function definitions; that is not a zero-impact finding. The GitNexus MCP `detect_changes` tool is not exposed in this session. The CLI fallback `node .gitnexus/run.cjs detect-changes --scope staged --repo shopcity_LP` reported 13 staged files, six documentation symbols, zero affected processes, and LOW risk. It did not index the migration SQL or the new integration-test symbols; this is limited fallback evidence, not an MCP `detect_changes` pass. Manual diff review and the existing MEDIUM impact analysis remain the compensating checks.
-
-### 2026-11-14 — Increase public login throttle limit
-
-Before proposing `increase-login-throttle-limit`, GitNexus upstream impact for `AuthController.login` resolved exactly to `Method:src/modules/auth/auth.controller.ts:AuthController.login#9` and reported LOW risk: 1 direct dependent (`src/modules/auth/auth.service.spec.ts`), 0 affected processes, and 0 affected modules. The index was stale at `b69befc` versus HEAD `97aca7f`; refresh failed because the FTS `file_fts` index was inconsistent (missing document offset 2021 during delete). Treat graph counts as limited stale-index evidence; source/test review is required. Scope is to raise only `/api/v1/auth/login` from 5 to 10 attempts per 15 minutes, preserving IP/account/pair buckets. Cashier WebAuthn completion and password-recovery limits remain unchanged.
-
-```text
-npm run proposal:impact -- --file src/modules/auth/auth.controller.ts AuthController.login
-node .gitnexus/run.cjs impact login -r shopcity_LP --file src/modules/auth/auth.controller.ts --kind Method --include-tests
-node .gitnexus/run.cjs analyze
+node .gitnexus/run.cjs impact processAllBatches --direction upstream --file src/modules/outbox-processing/outbox-processing.service.ts --repo shopcity_LP --include-tests
 ```
 
 ### 2026-11-24 — Report lifecycle transition tie-break
@@ -76,7 +89,6 @@ npm run proposal:impact -- --file src/jobs/approval-expiry.worker.ts ApprovalExp
 npm run proposal:impact -- --file src/jobs/credit-expiry.worker.ts CreditExpiryWorkerRuntime
 npm run proposal:impact -- --file src/modules/credit-expiry/expiry-reminder.service.ts ExpiryReminderService
 npm run proposal:impact -- --file src/jobs/pilot-operations-history.worker.ts runPilotOperationsHistorySweep
-
 ```
 
 ### 2026-11-13 — Admin mobile table and filter parity
@@ -2542,4 +2554,43 @@ npm run proposal:impact -- --file src/modules/fraud/fraud-rules.service.ts Fraud
 npm run proposal:impact -- --file src/modules/outbox-processing/outbox-processing.service.ts OutboxProcessingService
 npm run proposal:impact -- --file src/modules/scheduled-jobs/scheduled-jobs.service.ts ScheduledJobsService
 node .gitnexus/run.cjs detect-changes --repo shopcity_LP --scope all  # HIGH, reviewed
+```
+
+### 2026-11-27 — P0 Fluid CPU containment and scheduler-efficiency design
+
+Before drafting `p0-fluid-cpu-containment-design`, `npm run proposal:impact` was run against the available GitNexus index for the planned existing-symbol surface. GitNexus status reports the index is stale (indexed 2026-11-24 at `57ee3b9`; current HEAD `8a45364`), so the tool's `epistemic: exact` labels are exact only relative to that stale graph and may omit later changes. Source review remains authoritative. Target results: `ScheduledJobsService` MEDIUM (7 impacted, 5 direct); `OutboxProcessingService` MEDIUM (13 impacted, 6 direct); `runReportMaterializationSweep` LOW (8 impacted, 3 direct, with the `src/worker.ts` bootstrap process and Jobs module); `ReportMaterializationCronController` LOW (6 impacted, 2 direct); `createApp` MEDIUM (8 impacted, 5 direct, Api module). No HIGH/CRITICAL result was returned. The scheduler/outbox paths remain operationally high consequence despite those graph labels; no symbols were edited.
+
+```text
+npm run proposal:impact -- --file src/modules/scheduled-jobs/scheduled-jobs.service.ts ScheduledJobsService
+npm run proposal:impact -- --file src/modules/outbox-processing/outbox-processing.service.ts OutboxProcessingService
+npm run proposal:impact -- --file src/jobs/report-materialization.worker.ts runReportMaterializationSweep
+npm run proposal:impact -- --file src/modules/reports/report-materialization-cron.controller.ts ReportMaterializationCronController
+npm run proposal:impact -- --file src/bootstrap.ts createApp
+```
+
+### 2026-11-28 — Seven-job eligibility proposal (isolated candidate)
+
+The isolated candidate is indexed at its certified base (`a6b1a3ff`, `release/preview-workerless-recertify-2026-11-25`) plus the approved 21-path F0/F10 implementation overlay. The local `npm run proposal:impact` wrapper is unavailable because this baseline has no `.gitnexus/run.cjs`; direct GitNexus CLI was used against the refreshed candidate index. Pre-change upstream impacts: `CreditExpiryService` MEDIUM (19 impacted, 8 direct); `ExpiryReminderService` MEDIUM (17, 6 direct); `ReportMaterializerService` MEDIUM (29, 12 direct); `ScheduledJobsService.captureNextPilotSnapshot` LOW (6, 1 direct, `execute` flow); `ScheduledJobsService.execute` LOW (6, 1 direct). No HIGH/CRITICAL symbol-level result. `ReportMaterializerService` is highest symbol count, but F7 invalidation spans many transactional write paths and has architectural risk not captured in these counts. The refreshed candidate index contained 19,794 nodes / 31,597 edges / 300 flows. After F1 change, exact upstream impact for `CreditExpiryService.lockDueLots` is LOW (10 impacted, 1 direct; scheduled-job `execute` flow), no HIGH/CRITICAL. Candidate-wide `detect-changes --scope all` is HIGH (12 files, 48 symbols, 10 flows), driven by the wider F0/F10 overlay relative to this certified base; affected processes include worker bootstrap/publish recovery, fraud processing, SMS gating/claims, and scheduled F1 execution. This aggregate was disclosed and requires scoped review before additional implementation. Graph results guide review; source and tests remain authoritative. F1 source/test changes are implemented locally; no F2/F7/F8/F9 symbol has been changed.
+
+```text
+gitnexus impact CreditExpiryService -r /tmp/shopcity-workerless-seven-job --file src/modules/credit-expiry/credit-expiry.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact ExpiryReminderService -r /tmp/shopcity-workerless-seven-job --file src/modules/credit-expiry/expiry-reminder.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact ReportMaterializerService -r /tmp/shopcity-workerless-seven-job --file src/modules/reports/report-materializer.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact captureNextPilotSnapshot -r /tmp/shopcity-workerless-seven-job --file src/modules/scheduled-jobs/scheduled-jobs.service.ts --direction upstream --include-tests --summary-only
+gitnexus impact execute -r /tmp/shopcity-workerless-seven-job --file src/modules/scheduled-jobs/scheduled-jobs.service.ts --direction upstream --include-tests --summary-only
+```
+
+### 2026-11-29 — Seven-job candidate post-restoration impact review
+
+The isolated candidate index is up to date at base `a6b1a3ff1ffb5bd1162274e40991a06bf6bba879`. Before correcting the unintended default FraudService construction, candidate-wide `detect_changes(scope: all)` was **CRITICAL** (19 tracked files, 59 symbols, 20 flows). The four fraud flows and their changed runtime behavior were reviewed and mapped in `docs/release-evidence/workerless-seven-job-gitnexus-flow-review-2026-11-29.md`; runtime delegation and fail-closed behavior are now restored, and focused regression tests pass. Fresh post-restoration analysis remains **CRITICAL** (17 tracked files, 59 changed symbols, 17 flows). It removes those four fraud flows from the current affected-flow set and adds `Bootstrap → GetDeliveryReport`; the separate flow review maps all original 20 and the current 17. A final `detect_changes(scope: all)` after F2 regression additions and release-evidence updates retained the same 17-flow set and CRITICAL level. The owner explicitly accepts this documented aggregate residual risk for the scoped Release A local commit; the classification remains recorded and does not authorize deployment.
+
+The F2 target `buildRevalidatedReminderCandidate` has exact **HIGH** upstream impact: 7 impacted symbols (1 direct, 3 depth-2, 3 depth-3); its direct caller is `ExpiryReminderService.enqueueDueReminders`; the affected `ScheduledJobsService.execute` flow has 11 linked process paths / 15 total hits / earliest affected step 1; and the affected modules are Credit-expiry, Scheduled-jobs, and Jobs. The caller-level impact is LOW (10 symbols, 3 direct callers, 2 process groups). Source review and targeted PostgreSQL tests found no new business-logic defect; regression evidence now covers a changed balance between candidate query and transactional revalidation and tenant-separated reminder/outbox/SMS records. The GitNexus HIGH label is retained as blast-radius information, not dismissed. The owner explicitly accepts both this F2 impact and the CRITICAL aggregate for the scoped local commit; deployment gates remain separate.
+
+GitNexus `detect_changes` only counts tracked source changes; 31 untracked content paths plus the `node_modules` symlink are excluded. The evidence doc lists them, records intended/existing behavior, unintended fraud behavior and correction, tests for each flow, and the SQL/benchmark evidence limits. No commit, remote mutation, deployment, schedule change, or SMS action occurred.
+
+```text
+node .gitnexus/run.cjs status  # current/indexed commit a6b1a3f; up to date
+LocalBackend.detect_changes({scope: "all"})  # CRITICAL, 17 files / 59 symbols / 17 flows after F2 coverage update
+LocalBackend.impact({target: "buildRevalidatedReminderCandidate", direction: "upstream"})  # HIGH, exact; 7 symbols
+LocalBackend.impact({target: "enqueueDueReminders", direction: "upstream"})  # LOW, exact; 10 symbols / 3 direct callers
 ```

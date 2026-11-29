@@ -165,19 +165,64 @@ describe('OutboxProcessingService', () => {
     expect(processBatch).toHaveBeenCalledWith('report.refresh');
   });
 
-  it('fails closed before starting any recovery batch without an SMS cutoff', async () => {
+  it('continues non-SMS F10 lanes when the SMS cutoff is missing or invalid', async () => {
     const service = new OutboxProcessingService(
       {} as never,
-      config({}),
+      config({ SCHEDULED_SMS_NOT_BEFORE: 'not-a-date' }),
       {} as never,
       {} as never,
     );
-    const processBatch = jest.spyOn(service, 'processBatch');
+    const processBatch = jest.spyOn(service, 'processBatch').mockResolvedValue({
+      claimed: 1,
+      completed: 1,
+      retried: 0,
+      deadLettered: 0,
+    });
 
-    await expect(service.processAllBatches()).rejects.toThrow(
-      'Scheduled SMS cutoff is not configured',
+    await expect(service.processAllBatches()).resolves.toEqual({
+      claimed: 2,
+      completed: 2,
+      retried: 0,
+      deadLettered: 0,
+    });
+    expect(processBatch.mock.calls).toEqual([
+      ['fraud.evaluate'],
+      ['report.refresh'],
+    ]);
+  });
+
+  it('skips the SMS lane before any claim when SMS is disabled', async () => {
+    const transaction = jest.fn();
+    const service = new OutboxProcessingService(
+      { $transaction: transaction } as never,
+      config({ SMS_PROVIDER_MODE: 'disabled' }),
+      {} as never,
+      {} as never,
     );
-    expect(processBatch).not.toHaveBeenCalled();
+    await expect(service.processBatch('sms.send')).resolves.toEqual({
+      claimed: 0,
+      completed: 0,
+      retried: 0,
+      deadLettered: 0,
+    });
+    const processBatch = jest.spyOn(service, 'processBatch').mockResolvedValue({
+      claimed: 0,
+      completed: 0,
+      retried: 0,
+      deadLettered: 0,
+    });
+    await expect(service.processAllBatches()).resolves.toEqual({
+      claimed: 0,
+      completed: 0,
+      retried: 0,
+      deadLettered: 0,
+    });
+
+    expect(transaction).not.toHaveBeenCalled();
+    expect(processBatch.mock.calls).toEqual([
+      ['fraud.evaluate'],
+      ['report.refresh'],
+    ]);
   });
 
   it('delegates read-only delivery-report polling to the existing worker handler', async () => {

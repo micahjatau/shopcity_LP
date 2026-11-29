@@ -2,16 +2,18 @@ import { execSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../src/database/prisma.service';
 import { ScheduledJobsService } from '../src/modules/scheduled-jobs/scheduled-jobs.service';
 
 describe('scheduled job persistence (int)', () => {
   let pgContainer: Awaited<ReturnType<PostgreSqlContainer['start']>>;
   let prisma: PrismaService;
+  let databaseUrl: string;
 
   beforeAll(async () => {
     pgContainer = await new PostgreSqlContainer('postgres:16-alpine').start();
-    const databaseUrl = pgContainer.getConnectionUri();
+    databaseUrl = pgContainer.getConnectionUri();
     process.env.DATABASE_URL = databaseUrl;
     execSync('npx prisma migrate deploy', {
       stdio: 'inherit',
@@ -147,6 +149,106 @@ describe('scheduled job persistence (int)', () => {
     expect(cursor.leaseToken).toBeNull();
   });
 
+  it('matches strict F9 cutoff across timezone sessions and uses the existing index', async () => {
+    const timezones = [
+      'UTC',
+      'Africa/Lagos',
+      'Europe/Berlin',
+      'Pacific/Auckland',
+      'America/New_York',
+    ];
+    const instants = [
+      new Date('2026-03-29T01:00:00.000Z'),
+      new Date('2026-11-01T06:00:00.000Z'),
+    ];
+    let bucketOrdinal = 0;
+
+    for (const [timezoneIndex, timezone] of timezones.entries()) {
+      const timezoneUrl = new URL(databaseUrl);
+      timezoneUrl.searchParams.set('options', `-c TimeZone=${timezone}`);
+      const timezonePrisma = new PrismaClient({
+        datasources: { db: { url: timezoneUrl.toString() } },
+      });
+      await timezonePrisma.$connect();
+
+      try {
+        const [session] = await timezonePrisma.$queryRaw<
+          Array<{ timezone: string }>
+        >`SELECT current_setting('TimeZone') AS timezone`;
+        expect(session.timezone).toBe(timezone);
+
+        for (const now of instants) {
+          const tenant = await prisma.tenant.create({
+            data: { name: `f9-cutoff-${randomUUID()}` },
+          });
+          const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+          const createSnapshot = (capturedAt: Date) =>
+            prisma.pilotOperationsSnapshot.create({
+              data: {
+                tenantId: tenant.id,
+                bucketStart: new Date(Date.UTC(2025, 0, 1, bucketOrdinal++)),
+                capturedAt,
+                outboxBacklogCount: 0,
+                outboxStaleCount: 0,
+                smsFailedCount: 0,
+                offlineSyncFailureCount: 0,
+                fraudOpenCount: 0,
+                staleReportCount: 0,
+                reconciliationHealthy: true,
+                reconciliationMismatchCount: 0,
+              },
+            });
+          const older = await createSnapshot(new Date(cutoff.getTime() - 1));
+          await createSnapshot(cutoff);
+          await createSnapshot(new Date(cutoff.getTime() + 1));
+
+          const [eligible] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f9_has_eligible_work(${now}) AS eligible`;
+          expect(eligible.eligible).toBe(true);
+
+          if (timezoneIndex === 0 && now === instants[0]) {
+            await timezonePrisma.$executeRaw`SET enable_seqscan = off`;
+            try {
+              const plan = await timezonePrisma.$queryRaw<
+                Array<{ 'QUERY PLAN': string }>
+              >`
+                EXPLAIN (ANALYZE, BUFFERS)
+                SELECT "id"
+                FROM public."PilotOperationsSnapshot"
+                WHERE "capturedAt" < (${now}::timestamptz AT TIME ZONE 'UTC' - interval '30 days')
+                ORDER BY "capturedAt" ASC, "id" ASC
+                LIMIT 1
+              `;
+              const planText = plan
+                .map((line) => line['QUERY PLAN'])
+                .join('\n');
+              expect(planText).toContain(
+                'PilotOperationsSnapshot_capturedAt_idx',
+              );
+              console.info('F9 forced synthetic eligibility plan:\n', planText);
+            } finally {
+              await timezonePrisma.$executeRaw`SET enable_seqscan = on`;
+            }
+          }
+
+          await prisma.pilotOperationsSnapshot.delete({
+            where: { id: older.id },
+          });
+          const [atCutoffOnly] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f9_has_eligible_work(${now}) AS eligible`;
+          expect(atCutoffOnly.eligible).toBe(false);
+          await prisma.pilotOperationsSnapshot.deleteMany({
+            where: { tenantId: tenant.id },
+          });
+        }
+      } finally {
+        await timezonePrisma.$disconnect();
+      }
+    }
+  }, 120000);
+
   it('prunes pilot history in a configured bounded batch', async () => {
     const tenant = await prisma.tenant.create({
       data: { name: `prune-${randomUUID()}` },
@@ -183,6 +285,11 @@ describe('scheduled job persistence (int)', () => {
       {} as never,
       {} as never,
     );
+    const helperNow = new Date();
+    const [eligibleBefore] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f9_has_eligible_work(${helperNow}) AS eligible`;
+    expect(eligibleBefore.eligible).toBe(true);
 
     const run = await service.run('F9', `preview:F9:${randomUUID()}`);
 
@@ -193,6 +300,177 @@ describe('scheduled job persistence (int)', () => {
         where: { tenantId: tenant.id },
       }),
     ).toBe(1);
+    const [stillEligible] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f9_has_eligible_work(${new Date()}) AS eligible`;
+    expect(stillEligible.eligible).toBe(true);
+
+    const secondRun = await service.run('F9', `preview:F9:${randomUUID()}`);
+    expect(secondRun.result).toMatchObject({ counters: { pruned: 1 } });
+    expect(
+      await prisma.pilotOperationsSnapshot.count({
+        where: { tenantId: tenant.id },
+      }),
+    ).toBe(0);
+    const [noLongerEligible] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f9_has_eligible_work(${new Date()}) AS eligible`;
+    expect(noLongerEligible.eligible).toBe(false);
+  });
+
+  it('keeps overlapping F9 cleanup runs within disjoint bounded batches', async () => {
+    const tenant = await prisma.tenant.create({
+      data: { name: `prune-concurrent-${randomUUID()}` },
+    });
+    const oldCapturedAt = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+    await prisma.pilotOperationsSnapshot.createMany({
+      data: Array.from({ length: 4 }, (_, index) => ({
+        tenantId: tenant.id,
+        bucketStart: new Date(oldCapturedAt.getTime() + index * 60 * 60 * 1000),
+        capturedAt: oldCapturedAt,
+        outboxBacklogCount: 0,
+        outboxStaleCount: 0,
+        smsFailedCount: 0,
+        offlineSyncFailureCount: 0,
+        fraudOpenCount: 0,
+        staleReportCount: 0,
+        reconciliationHealthy: true,
+        reconciliationMismatchCount: 0,
+      })),
+    });
+    const service = new ScheduledJobsService(
+      prisma,
+      {
+        get: jest
+          .fn()
+          .mockImplementation((key: string) =>
+            key === 'SCHEDULER_ENVIRONMENT' ? 'preview' : 2,
+          ),
+      } as unknown as ConfigService,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    const runs = await Promise.all([
+      service.run('F9', `preview:F9:${randomUUID()}`),
+      service.run('F9', `preview:F9:${randomUUID()}`),
+    ]);
+    const pruned = runs.map(
+      (run) => (run.result as { counters: { pruned: number } }).counters.pruned,
+    );
+
+    expect(pruned.every((count) => count >= 0 && count <= 2)).toBe(true);
+    expect(pruned.reduce((sum, count) => sum + count, 0)).toBe(4);
+    expect(
+      await prisma.pilotOperationsSnapshot.count({
+        where: { tenantId: tenant.id },
+      }),
+    ).toBe(0);
+  });
+
+  it('leaves F9 rows intact when the bounded delete statement fails', async () => {
+    const tenant = await prisma.tenant.create({
+      data: { name: `prune-failure-${randomUUID()}` },
+    });
+    await prisma.pilotOperationsSnapshot.create({
+      data: {
+        tenantId: tenant.id,
+        bucketStart: new Date('2025-01-01T00:00:00.000Z'),
+        capturedAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000),
+        outboxBacklogCount: 0,
+        outboxStaleCount: 0,
+        smsFailedCount: 0,
+        offlineSyncFailureCount: 0,
+        fraudOpenCount: 0,
+        staleReportCount: 0,
+        reconciliationHealthy: true,
+        reconciliationMismatchCount: 0,
+      },
+    });
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION public.reject_pilot_snapshot_delete()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        RAISE EXCEPTION 'synthetic F9 delete failure';
+      END;
+      $$
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER reject_pilot_snapshot_delete
+      BEFORE DELETE ON public."PilotOperationsSnapshot"
+      FOR EACH ROW EXECUTE FUNCTION public.reject_pilot_snapshot_delete()
+    `);
+
+    try {
+      const service = new ScheduledJobsService(
+        prisma,
+        {
+          get: jest
+            .fn()
+            .mockImplementation((key: string) =>
+              key === 'SCHEDULER_ENVIRONMENT' ? 'preview' : 2,
+            ),
+        } as unknown as ConfigService,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      const run = await service.run('F9', `preview:F9:${randomUUID()}`);
+
+      expect(run.status).toBe('FAILED');
+      expect(
+        await prisma.pilotOperationsSnapshot.count({
+          where: { tenantId: tenant.id },
+        }),
+      ).toBe(1);
+    } finally {
+      await prisma.$executeRawUnsafe(`
+        DROP TRIGGER IF EXISTS reject_pilot_snapshot_delete
+        ON public."PilotOperationsSnapshot"
+      `);
+      await prisma.$executeRawUnsafe(
+        'DROP FUNCTION IF EXISTS public.reject_pilot_snapshot_delete()',
+      );
+    }
+
+    const [stillEligible] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f9_has_eligible_work(${new Date()}) AS eligible`;
+    expect(stillEligible.eligible).toBe(true);
+    const recoveryService = new ScheduledJobsService(
+      prisma,
+      {
+        get: jest
+          .fn()
+          .mockImplementation((key: string) =>
+            key === 'SCHEDULER_ENVIRONMENT' ? 'preview' : 2,
+          ),
+      } as unknown as ConfigService,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const recovered = await recoveryService.run(
+      'F9',
+      `preview:F9:${randomUUID()}`,
+    );
+    expect(recovered.status).toBe('COMPLETED');
+    expect(recovered.result).toMatchObject({ counters: { pruned: 1 } });
+    expect(
+      await prisma.pilotOperationsSnapshot.count({
+        where: { tenantId: tenant.id },
+      }),
+    ).toBe(0);
   });
 
   it('keeps the scheduled invocation idempotency key unique by environment and flow', async () => {

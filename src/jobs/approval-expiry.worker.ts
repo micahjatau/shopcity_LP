@@ -108,9 +108,8 @@ export async function expireOverdueApprovals(
   prisma: PrismaService,
   auditService: AuditService,
   batchSize = APPROVAL_EXPIRY_SWEEP_BATCH_SIZE,
+  now = new Date(),
 ): Promise<number> {
-  const now = new Date();
-
   return prisma.$transaction(async (tx) => {
     const overdue = await tx.$queryRaw<OverdueApprovalRow[]>(Prisma.sql`
       SELECT
@@ -125,7 +124,7 @@ export async function expireOverdueApprovals(
         ON r."tenantId" = a."tenantId"
        AND r."id" = a."redemptionId"
       WHERE a."status" = 'PENDING'
-        AND a."expiresAt" <= ${now}
+        AND a."expiresAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')
       ORDER BY a."expiresAt" ASC, a."requestedAt" ASC, a."id" ASC
       LIMIT ${batchSize}
       FOR UPDATE OF a SKIP LOCKED

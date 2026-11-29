@@ -339,17 +339,15 @@ export class OutboxWorkerRuntime {
     return polled;
   }
 
-  private async recoverAndPublishOnce(): Promise<void> {
+  private async recoverAndPublishOnce(now = new Date()): Promise<void> {
     if (this.stopping || !this.queue) {
       return;
     }
-
-    const now = new Date();
     if (typeof this.prisma.$executeRaw === 'function') {
       await this.prisma.$executeRaw`
         UPDATE "OutboxEvent" AS oe
         SET "status" = 'COMPLETED',
-            "processedAt" = COALESCE("processedAt", ${now}),
+            "processedAt" = COALESCE("processedAt", (${now}::timestamptz AT TIME ZONE 'UTC')),
             "nextAttemptAt" = NULL
         WHERE oe."processedAt" IS NOT NULL
           AND oe."status" <> 'COMPLETED'
@@ -358,7 +356,7 @@ export class OutboxWorkerRuntime {
       await this.prisma.$executeRaw`
         UPDATE "OutboxEvent" AS oe
         SET "status" = 'COMPLETED',
-            "processedAt" = ${now},
+            "processedAt" = (${now}::timestamptz AT TIME ZONE 'UTC'),
             "nextAttemptAt" = NULL
         WHERE oe."eventType" = 'sms.send'
           AND oe."status" = 'PUBLISHED'
@@ -386,11 +384,11 @@ export class OutboxWorkerRuntime {
           AND "deadLetteredAt" IS NULL
           AND "processedAt" IS NULL
           AND (
-            ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now}))
-            OR ("status" = 'QUEUED' AND "updatedAt" <= ${staleCutoff})
+            ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')))
+            OR ("status" = 'QUEUED' AND "updatedAt" <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC'))
             OR (
               "status" = 'PUBLISHED'
-              AND "publishedAt" <= ${staleCutoff}
+              AND "publishedAt" <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC')
               AND (
                 ("eventType" = 'sms.send' AND EXISTS (
                   SELECT 1

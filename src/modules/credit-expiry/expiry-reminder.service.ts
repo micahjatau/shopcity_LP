@@ -65,14 +65,14 @@ export class ExpiryReminderService {
         ON c."tenantId" = cl."tenantId"
        AND c."id" = cl."customerId"
       WHERE cl."remainingAmountKobo" > 0
-        AND cl."expiresAt" >= ${reminderDate}
-        AND cl."expiresAt" < ${reminderDateEnd}
+        AND cl."expiresAt" >= (${reminderDate}::timestamptz AT TIME ZONE 'UTC')
+        AND cl."expiresAt" < (${reminderDateEnd}::timestamptz AT TIME ZONE 'UTC')
         AND NOT EXISTS (
           SELECT 1
           FROM "CreditExpiryReminder" cer
           WHERE cer."tenantId" = cl."tenantId"
             AND cer."customerId" = cl."customerId"
-            AND cer."reminderDate" = ${reminderDate}
+            AND cer."reminderDate" = (${reminderDate}::timestamptz AT TIME ZONE 'UTC')
         )
       GROUP BY cl."tenantId", cl."customerId", c."phoneE164"
       ORDER BY cl."tenantId" ASC, cl."customerId" ASC
@@ -188,8 +188,8 @@ async function buildRevalidatedReminderCandidate(
       WHERE cl."tenantId" = ${input.tenantId}
         AND cl."customerId" = ${input.customerId}
         AND cl."remainingAmountKobo" > 0
-        AND cl."expiresAt" >= ${input.reminderDate}
-        AND cl."expiresAt" < ${input.reminderDateEnd}
+        AND cl."expiresAt" >= (${input.reminderDate}::timestamptz AT TIME ZONE 'UTC')
+        AND cl."expiresAt" < (${input.reminderDateEnd}::timestamptz AT TIME ZONE 'UTC')
       ORDER BY cl."expiresAt" ASC, cl."earnedAt" ASC, cl."id" ASC
       FOR UPDATE
     `);

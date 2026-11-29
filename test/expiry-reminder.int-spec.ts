@@ -17,12 +17,13 @@ import { createAttestedDeviceData } from './support/device-attestation';
 describe('expiry reminders (int)', () => {
   let pgContainer: Awaited<ReturnType<PostgreSqlContainer['start']>>;
   let prisma: PrismaClient;
+  let databaseUrl: string;
   let reminderService: ExpiryReminderService;
   let fixture: Awaited<ReturnType<typeof createBaseFixture>>;
 
   beforeAll(async () => {
     pgContainer = await new PostgreSqlContainer('postgres:16-alpine').start();
-    const databaseUrl = pgContainer.getConnectionUri();
+    databaseUrl = pgContainer.getConnectionUri();
 
     execSync('npx prisma migrate deploy', {
       stdio: 'inherit',
@@ -44,6 +45,13 @@ describe('expiry reminders (int)', () => {
     await createEarnCreditLot(
       prisma,
       fixture,
+      2_000n,
+      'REM-START',
+      new Date('2027-08-01T00:00:00.000Z'),
+    );
+    await createEarnCreditLot(
+      prisma,
+      fixture,
       5_000n,
       'REM-A',
       new Date('2027-08-01T08:00:00.000Z'),
@@ -55,22 +63,47 @@ describe('expiry reminders (int)', () => {
       'REM-B',
       new Date('2027-08-01T10:00:00.000Z'),
     );
+    await createEarnCreditLot(
+      prisma,
+      fixture,
+      4_000n,
+      'REM-END',
+      new Date('2027-08-02T00:00:00.000Z'),
+    );
 
-    await expect(
+    const now = new Date('2027-07-02T00:00:00.000Z');
+    const [beforeWindow] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f2_has_eligible_work(${new Date('2027-07-01T23:59:59.999Z')}, 30) AS eligible`;
+    expect(beforeWindow.eligible).toBe(false);
+    const [eligible] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f2_has_eligible_work(${now}, 30) AS eligible`;
+    expect(eligible.eligible).toBe(true);
+
+    const concurrentResults = await Promise.all([
       reminderService.enqueueDueReminders({
-        now: new Date('2027-07-02T00:00:00.000Z'),
+        now,
         reminderDays: 30,
         batchSize: 10,
       }),
-    ).resolves.toEqual({ customers: 1, amountKobo: 12_000n });
-
-    await expect(
       reminderService.enqueueDueReminders({
-        now: new Date('2027-07-02T00:00:00.000Z'),
+        now,
         reminderDays: 30,
         batchSize: 10,
       }),
-    ).resolves.toEqual({ customers: 0, amountKobo: 0n });
+    ]);
+    expect(concurrentResults).toEqual(
+      expect.arrayContaining([
+        { customers: 1, amountKobo: 14_000n },
+        { customers: 0, amountKobo: 0n },
+      ]),
+    );
+
+    const [afterWindow] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f2_has_eligible_work(${now}, 30) AS eligible`;
+    expect(afterWindow.eligible).toBe(false);
 
     const reminders = await prisma.creditExpiryReminder.findMany({
       where: { tenantId: fixture.tenantId, customerId: fixture.customerId },
@@ -83,8 +116,162 @@ describe('expiry reminders (int)', () => {
     });
 
     expect(reminders).toHaveLength(1);
-    expect(reminders[0].totalExpiringKobo).toBe(12_000n);
+    expect(reminders[0].totalExpiringKobo).toBe(14_000n);
     expect(smsMessages).toHaveLength(1);
+  }, 120000);
+
+  it('keeps reminder evidence and SMS intents tenant-scoped', async () => {
+    const firstFixture = await createBaseFixture(prisma);
+    const secondFixture = await createBaseFixture(prisma);
+    const reminderDate = new Date('2027-08-01T00:00:00.000Z');
+    const tenantLots = [
+      {
+        fixture: firstFixture,
+        amountKobo: 5_000n,
+        prefix: 'REM-TENANT-ONE',
+      },
+      { fixture: secondFixture, amountKobo: 7_000n, prefix: 'REM-TENANT-TWO' },
+    ];
+
+    for (const tenantLot of tenantLots) {
+      await createEarnCreditLot(
+        prisma,
+        tenantLot.fixture,
+        tenantLot.amountKobo,
+        tenantLot.prefix,
+        new Date('2027-08-01T08:00:00.000Z'),
+      );
+    }
+
+    await expect(
+      reminderService.enqueueDueReminders({
+        now: new Date('2027-07-02T00:00:00.000Z'),
+        reminderDays: 30,
+        batchSize: 10,
+      }),
+    ).resolves.toEqual({ customers: 2, amountKobo: 12_000n });
+
+    const tenantIds = [firstFixture.tenantId, secondFixture.tenantId];
+    const reminders = await prisma.creditExpiryReminder.findMany({
+      where: { tenantId: { in: tenantIds }, reminderDate },
+      select: { tenantId: true, customerId: true, totalExpiringKobo: true },
+    });
+    expect(reminders).toHaveLength(2);
+    expect(reminders).toEqual(
+      expect.arrayContaining([
+        {
+          tenantId: firstFixture.tenantId,
+          customerId: firstFixture.customerId,
+          totalExpiringKobo: 5_000n,
+        },
+        {
+          tenantId: secondFixture.tenantId,
+          customerId: secondFixture.customerId,
+          totalExpiringKobo: 7_000n,
+        },
+      ]),
+    );
+
+    const smsRows = await prisma.smsMessage.findMany({
+      where: {
+        tenantId: { in: tenantIds },
+        template: 'credit-expiry-reminder-v1',
+      },
+      select: { tenantId: true, outboxEventId: true, payload: true },
+    });
+    expect(smsRows).toHaveLength(2);
+    for (const tenantLot of tenantLots) {
+      const sms = smsRows.find(
+        (row) => row.tenantId === tenantLot.fixture.tenantId,
+      );
+      expect(sms).toBeDefined();
+      expect(sms?.payload).toMatchObject({
+        customerId: tenantLot.fixture.customerId,
+        totalExpiringKobo: tenantLot.amountKobo.toString(),
+      });
+      await expect(
+        prisma.outboxEvent.findUniqueOrThrow({
+          where: {
+            tenantId_id: {
+              tenantId: tenantLot.fixture.tenantId,
+              id: sms!.outboxEventId,
+            },
+          },
+          select: { tenantId: true, aggregateId: true, eventType: true },
+        }),
+      ).resolves.toEqual({
+        tenantId: tenantLot.fixture.tenantId,
+        aggregateId: tenantLot.fixture.customerId,
+        eventType: 'sms.send',
+      });
+    }
+  }, 120000);
+
+  it('revalidates the balance after a lot changes between candidate selection and transaction', async () => {
+    const staleFixture = await createBaseFixture(prisma);
+    const lot = await createEarnCreditLot(
+      prisma,
+      staleFixture,
+      5_000n,
+      'REM-STALE-CANDIDATE',
+      new Date('2027-08-01T08:00:00.000Z'),
+    );
+    const transaction = prisma.$transaction.bind(prisma);
+    let candidateChanged = false;
+    const interleavedPrisma = {
+      $queryRaw: prisma.$queryRaw.bind(prisma),
+      $transaction: async (
+        callback: (...args: never[]) => Promise<unknown>,
+      ) => {
+        if (!candidateChanged) {
+          candidateChanged = true;
+          await consumeCreditLot(
+            prisma,
+            staleFixture,
+            lot.id,
+            2_000n,
+            'REM-STALE-CANDIDATE-CONSUME',
+          );
+        }
+        return transaction(callback as never);
+      },
+    };
+    const interleavedReminderService = new ExpiryReminderService(
+      interleavedPrisma as never,
+    );
+
+    await expect(
+      interleavedReminderService.enqueueDueReminders({
+        now: new Date('2027-07-02T00:00:00.000Z'),
+        reminderDays: 30,
+        batchSize: 10,
+      }),
+    ).resolves.toEqual({ customers: 1, amountKobo: 3_000n });
+    expect(candidateChanged).toBe(true);
+
+    const reminder = await prisma.creditExpiryReminder.findUniqueOrThrow({
+      where: {
+        tenantId_customerId_reminderDate: {
+          tenantId: staleFixture.tenantId,
+          customerId: staleFixture.customerId,
+          reminderDate: new Date('2027-08-01T00:00:00.000Z'),
+        },
+      },
+      include: { outboxEvent: true },
+    });
+    expect(reminder.totalExpiringKobo).toBe(3_000n);
+    expect(reminder.outboxEvent.payload).toMatchObject({
+      totalExpiringKobo: '3000',
+    });
+    await expect(
+      prisma.smsMessage.count({
+        where: {
+          tenantId: staleFixture.tenantId,
+          outboxEventId: reminder.outboxEventId,
+          status: 'QUEUED',
+        },
+      }),
+    ).resolves.toBe(1);
   }, 120000);
 
   it('excludes fully consumed lots and SMS failure does not alter lot validity', async () => {
@@ -144,6 +331,165 @@ describe('expiry reminders (int)', () => {
     expect(refreshedLot.expiresAt.toISOString()).toBe(
       '2027-08-01T14:00:00.000Z',
     );
+  }, 120000);
+
+  it('does not backfill a reminder date missed by the existing daily window', async () => {
+    const missedFixture = await createBaseFixture(prisma);
+    await createEarnCreditLot(
+      prisma,
+      missedFixture,
+      5_000n,
+      'REM-MISSED',
+      new Date('2027-09-01T00:00:00.000Z'),
+    );
+    const now = new Date('2027-08-03T12:00:00.000Z');
+    const [eligible] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f2_has_eligible_work(${now}, 30::integer) AS eligible`;
+
+    expect(eligible.eligible).toBe(false);
+    await expect(
+      reminderService.enqueueDueReminders({
+        now,
+        reminderDays: 30,
+        batchSize: 10,
+      }),
+    ).resolves.toEqual({ customers: 0, amountKobo: 0n });
+    await expect(
+      prisma.creditExpiryReminder.count({
+        where: { tenantId: missedFixture.tenantId },
+      }),
+    ).resolves.toBe(0);
+  }, 120000);
+
+  it('matches reminder eligibility and Nest UTC-day boundaries across timezones and DST', async () => {
+    const timezones = [
+      'UTC',
+      'Africa/Lagos',
+      'Europe/Berlin',
+      'Pacific/Auckland',
+      'America/New_York',
+    ];
+    const instants = [
+      new Date('2026-03-29T01:00:00.000Z'),
+      new Date('2026-11-01T06:00:00.000Z'),
+    ];
+
+    for (const [timezoneIndex, timezone] of timezones.entries()) {
+      const timezoneUrl = new URL(databaseUrl);
+      timezoneUrl.searchParams.set('options', `-c TimeZone=${timezone}`);
+      const timezonePrisma = new PrismaClient({
+        datasources: { db: { url: timezoneUrl.toString() } },
+      });
+      await timezonePrisma.$connect();
+      const timezoneReminderService = new ExpiryReminderService(
+        timezonePrisma as never,
+      );
+
+      try {
+        const [session] = await timezonePrisma.$queryRaw<
+          Array<{ timezone: string }>
+        >`SELECT current_setting('TimeZone') AS timezone`;
+        expect(session.timezone).toBe(timezone);
+        const reminderDays = 7 + timezoneIndex * 20;
+
+        for (const now of instants) {
+          const reminderDate = new Date(
+            Date.UTC(
+              now.getUTCFullYear(),
+              now.getUTCMonth(),
+              now.getUTCDate() + reminderDays,
+            ),
+          );
+          const reminderDateEnd = new Date(
+            reminderDate.getTime() + 24 * 60 * 60 * 1000,
+          );
+          const suffix = `${timezone.replace(/[^A-Za-z]/g, '')}-${now.getUTCMonth()}`;
+          await createEarnCreditLot(
+            prisma,
+            fixture,
+            1_000n,
+            `${suffix}-before`,
+            new Date(reminderDate.getTime() - 1),
+          );
+          await createEarnCreditLot(
+            prisma,
+            fixture,
+            5_000n,
+            `${suffix}-start`,
+            reminderDate,
+          );
+          await createEarnCreditLot(
+            prisma,
+            fixture,
+            2_000n,
+            `${suffix}-end`,
+            reminderDateEnd,
+          );
+
+          const [eligible] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f2_has_eligible_work(${now}, ${reminderDays}::integer) AS eligible`;
+          expect(eligible.eligible).toBe(true);
+
+          if (timezoneIndex === 0 && now === instants[0]) {
+            await timezonePrisma.$executeRaw`SET enable_seqscan = off`;
+            try {
+              const indexPlan = await timezonePrisma.$queryRaw<
+                Array<{ 'QUERY PLAN': string }>
+              >`
+                EXPLAIN (ANALYZE, BUFFERS)
+                SELECT lot."tenantId", lot."customerId", customer."phoneE164"
+                FROM public."CreditLot" AS lot
+                JOIN public."Customer" AS customer
+                  ON customer."tenantId" = lot."tenantId"
+                 AND customer."id" = lot."customerId"
+                WHERE lot."remainingAmountKobo" > 0
+                  AND lot."expiresAt" >= (${reminderDate}::timestamptz AT TIME ZONE 'UTC')
+                  AND lot."expiresAt" < (${reminderDateEnd}::timestamptz AT TIME ZONE 'UTC')
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM public."CreditExpiryReminder" AS reminder
+                    WHERE reminder."tenantId" = lot."tenantId"
+                      AND reminder."customerId" = lot."customerId"
+                      AND reminder."reminderDate" = (${reminderDate}::timestamptz AT TIME ZONE 'UTC')
+                  )
+                GROUP BY lot."tenantId", lot."customerId", customer."phoneE164"
+                ORDER BY lot."tenantId" ASC, lot."customerId" ASC
+                LIMIT 10
+              `;
+              const indexPlanText = indexPlan
+                .map((line) => line['QUERY PLAN'])
+                .join('\n');
+              expect(indexPlanText).toContain(
+                'CreditLot_scheduler_expiry_due_idx',
+              );
+              console.info(
+                'F2 forced synthetic eligibility plan:\n',
+                indexPlanText,
+              );
+            } finally {
+              await timezonePrisma.$executeRaw`SET enable_seqscan = on`;
+            }
+          }
+
+          await expect(
+            timezoneReminderService.enqueueDueReminders({
+              now,
+              reminderDays,
+              batchSize: 10,
+            }),
+          ).resolves.toEqual({ customers: 1, amountKobo: 5_000n });
+
+          const [eligibleAfter] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f2_has_eligible_work(${now}, ${reminderDays}::integer) AS eligible`;
+          expect(eligibleAfter.eligible).toBe(false);
+        }
+      } finally {
+        await timezonePrisma.$disconnect();
+      }
+    }
   }, 120000);
 });
 

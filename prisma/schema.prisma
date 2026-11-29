@@ -642,6 +642,9 @@ model LoyaltyLedgerEntry {
   @@index([createdByTenantId, createdBy])
 }
 
+// SQL-managed partial scheduler index `CreditLot_scheduler_expiry_due_idx`
+// supports F1 expiry ordering and F2 reminder-day scans; Prisma 6.19.3 cannot
+// represent its predicate/INCLUDE columns in the schema model.
 model CreditLot {
   id                    String                 @id @default(uuid())
   tenantId              String
@@ -845,6 +848,7 @@ model OutboxEvent {
   tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   smsMessage           SmsMessage?
   creditExpiryReminder CreditExpiryReminder?
+  // Custom partial eligibility indexes are maintained by the SQL migration because pinned Prisma 6.19.3 cannot represent partial indexes.
 
   @@unique([tenantId, id])
   @@index([tenantId, status, nextAttemptAt])

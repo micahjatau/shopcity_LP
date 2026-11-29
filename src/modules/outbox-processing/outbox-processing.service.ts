@@ -42,8 +42,12 @@ export class OutboxProcessingService {
 
   async processBatch(
     eventType: ScheduledOutboxEventType = 'fraud.evaluate',
+    now = new Date(),
   ): Promise<OutboxBatchResult> {
-    const now = new Date();
+    if (eventType === 'sms.send' && this.smsIsDisabled()) {
+      return { claimed: 0, completed: 0, retried: 0, deadLettered: 0 };
+    }
+
     const batchSize = this.batchSize(eventType);
     const staleCutoff = new Date(
       now.getTime() -
@@ -114,12 +118,14 @@ export class OutboxProcessingService {
   }
 
   async processAllBatches(): Promise<OutboxBatchResult> {
-    this.smsNotBeforeCutoff();
-    const results = await Promise.all([
-      this.processBatch('sms.send'),
+    const batches: Promise<OutboxBatchResult>[] = [
       this.processBatch('fraud.evaluate'),
       this.processBatch('report.refresh'),
-    ]);
+    ];
+    if (!this.smsIsDisabled() && this.readSmsNotBeforeCutoff()) {
+      batches.push(this.processBatch('sms.send'));
+    }
+    const results = await Promise.all(batches);
     return results.reduce(
       (total, result) => ({
         claimed: total.claimed + result.claimed,
@@ -139,15 +145,27 @@ export class OutboxProcessingService {
   }
 
   private smsNotBeforeCutoff(): Date {
+    const cutoff = this.readSmsNotBeforeCutoff();
+    if (!cutoff) {
+      throw new Error('Scheduled SMS cutoff is not configured');
+    }
+    return cutoff;
+  }
+
+  private readSmsNotBeforeCutoff(): Date | undefined {
     const configured = this.config.get<string | Date>(
       'SCHEDULED_SMS_NOT_BEFORE',
     );
     const cutoff =
       configured instanceof Date ? configured : new Date(configured ?? '');
-    if (!configured || Number.isNaN(cutoff.getTime())) {
-      throw new Error('Scheduled SMS cutoff is not configured');
-    }
-    return cutoff;
+    return configured && !Number.isNaN(cutoff.getTime()) ? cutoff : undefined;
+  }
+
+  private smsIsDisabled(): boolean {
+    return (
+      this.config.get<string>('SMS_PROVIDER_MODE', 'deterministic')?.trim() ===
+      'disabled'
+    );
   }
 
   private batchSize(eventType: ScheduledOutboxEventType): number {
@@ -174,12 +192,12 @@ export class OutboxProcessingService {
           WHERE "eventType" = ${eventType}
             AND "deadLetteredAt" IS NULL
             AND "processedAt" IS NULL
-            ${eventType === 'sms.send' ? Prisma.sql`AND "createdAt" >= ${smsNotBefore}` : Prisma.empty}
+            ${eventType === 'sms.send' ? Prisma.sql`AND "createdAt" >= (${smsNotBefore}::timestamptz AT TIME ZONE 'UTC')` : Prisma.empty}
             AND "attempts" >= ${OUTBOX_RETRY_ATTEMPTS}
             AND (
-              ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now}))
-              OR ("status" = 'QUEUED' AND "updatedAt" <= ${staleCutoff})
-              OR ("status" = 'PUBLISHED' AND COALESCE("publishedAt", "updatedAt") <= ${staleCutoff})
+              ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')))
+              OR ("status" = 'QUEUED' AND "updatedAt" <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC'))
+              OR ("status" = 'PUBLISHED' AND COALESCE("publishedAt", "updatedAt") <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC'))
             )
           ORDER BY "createdAt" ASC, "id" ASC
           LIMIT ${batchSize}
@@ -187,10 +205,10 @@ export class OutboxProcessingService {
         )
         UPDATE "OutboxEvent" AS event
         SET "status" = 'FAILED',
-            "deadLetteredAt" = ${now},
+            "deadLetteredAt" = (${now}::timestamptz AT TIME ZONE 'UTC'),
             "nextAttemptAt" = NULL,
             "failureCategory" = 'retry-budget-exhausted',
-            "updatedAt" = ${now}
+            "updatedAt" = (${now}::timestamptz AT TIME ZONE 'UTC')
         FROM candidates
         WHERE event."id" = candidates."id"
         RETURNING event."id"
@@ -207,12 +225,12 @@ export class OutboxProcessingService {
           WHERE "eventType" = ${eventType}
             AND "deadLetteredAt" IS NULL
             AND "processedAt" IS NULL
-            ${eventType === 'sms.send' ? Prisma.sql`AND "createdAt" >= ${smsNotBefore}` : Prisma.empty}
+            ${eventType === 'sms.send' ? Prisma.sql`AND "createdAt" >= (${smsNotBefore}::timestamptz AT TIME ZONE 'UTC')` : Prisma.empty}
             AND "attempts" < ${OUTBOX_RETRY_ATTEMPTS}
             AND (
-              ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${now}))
-              OR ("status" = 'QUEUED' AND "updatedAt" <= ${staleCutoff})
-              OR ("status" = 'PUBLISHED' AND COALESCE("publishedAt", "updatedAt") <= ${staleCutoff})
+              ("status" IN ('PENDING', 'FAILED') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= (${now}::timestamptz AT TIME ZONE 'UTC')))
+              OR ("status" = 'QUEUED' AND "updatedAt" <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC'))
+              OR ("status" = 'PUBLISHED' AND COALESCE("publishedAt", "updatedAt") <= (${staleCutoff}::timestamptz AT TIME ZONE 'UTC'))
             )
           ORDER BY "createdAt" ASC, "id" ASC
           LIMIT ${remaining}
@@ -222,7 +240,7 @@ export class OutboxProcessingService {
         SET "status" = 'QUEUED',
             "attempts" = event."attempts" + 1,
             "nextAttemptAt" = NULL,
-            "updatedAt" = ${now}
+            "updatedAt" = (${now}::timestamptz AT TIME ZONE 'UTC')
         FROM candidates
         WHERE event."id" = candidates."id"
         RETURNING event."id", event."tenantId"

@@ -238,7 +238,7 @@ export class ScheduledJobsService {
           WITH stale AS (
             SELECT "id"
             FROM "PilotOperationsSnapshot"
-            WHERE "capturedAt" < ${cutoff}
+            WHERE "capturedAt" < (${cutoff}::timestamptz AT TIME ZONE 'UTC')
             ORDER BY "capturedAt" ASC, "id" ASC
             LIMIT ${batchSize}
             FOR UPDATE SKIP LOCKED

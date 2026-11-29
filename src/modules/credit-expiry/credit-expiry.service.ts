@@ -208,7 +208,7 @@ export class CreditExpiryService {
     return prisma.$queryRaw<LockedDueCreditLot[]>(Prisma.sql`
       SELECT "id", "tenantId", "customerId", "remainingAmountKobo", "expiresAt"
       FROM "CreditLot"
-      WHERE "expiresAt" <= ${input.now}
+      WHERE "expiresAt" <= (${input.now}::timestamptz AT TIME ZONE 'UTC')
         AND "remainingAmountKobo" > 0
       ORDER BY "expiresAt" ASC, "earnedAt" ASC, "id" ASC
       LIMIT ${input.batchSize}
