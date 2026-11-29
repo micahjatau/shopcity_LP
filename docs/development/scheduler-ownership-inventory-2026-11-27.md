@@ -101,7 +101,7 @@ First determine whether the existing Cron SQL's recorded `return_message` provid
 
 ## Vercel and external report-materialization schedules
 
-The repository root `vercel.json` declares `/api/v1/cron/report-materialization` at `0 0 * * *`. A prior read-only P0 inventory reported active Production-targeting Cron registrations for four Vercel projects; this session could not re-query Vercel because the CLI check did not complete successfully. This is a prior snapshot, not a current live inventory.
+At the 2026-11-27 source snapshot, root `vercel.json` declared `/api/v1/cron/report-materialization` at `0 0 * * *`. Release B removes that declaration and returns `410 Gone` from the legacy report route in the local source baseline. A prior read-only P0 inventory reported active Production-targeting Cron registrations for four Vercel projects; no current Vercel read was made for Release B, and no deployment/settings change occurred. Those rows are historical snapshots, not a current live inventory. A future authorized deployment may change Vercel's registered Cron behavior; verify current owner, target, and replacement first.
 
 | Project                | Prior observed state                                         | Route/schedule                                     | Prior runtime-log note                              | Retirement disposition                                             |
 | ---------------------- | ------------------------------------------------------------ | -------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------ |
@@ -111,7 +111,7 @@ The repository root `vercel.json` declares `/api/v1/cron/report-materialization`
 | `shopcity-bb1951f`     | Active Production deployment Cron                            | Same                                               | No matching request in the available sample         | Keep until environment and owner are confirmed                     |
 | `shopcity-lp`          | No active Cron reported; an undeployed declaration was noted | `apps/web/vercel.json` has no Cron                 | Not evidence of a live schedule                     | Recheck project/root configuration; do not alter                   |
 
-The repository's `openspec/changes/vercel-report-materialization-cron/proposal.md` records a cron-job.org five-minute report schedule. Current account configuration, owner, target URL, timezone, status, and worker-host status were not verified. `src/worker.ts` remains a legacy worker entrypoint, but no deployed host/process was established. These are inventory gaps, not authorization to remove anything.
+The historical `openspec/changes/vercel-report-materialization-cron/` proposal/design records a cron-job.org five-minute report schedule and is superseded by Release B for source configuration. Current cron-job.org account configuration, owner, target URL, timezone, status, and worker-host status remain unverified. `src/worker.ts` remains a legacy worker entrypoint, but no deployed host/process was established. These are inventory gaps, not authorization to change remote schedules or workers.
 
 ### Retirement sequence (design only)
 

@@ -25,7 +25,7 @@ The scheduled controller delegates to existing domain services rather than movin
 3. Observe at least one full operational cycle plus retry/recovery and report-freshness evidence. Confirm SMS provider calls are impossible in the disabled test profile and no historical message can become eligible.
 4. Prepare a separate reviewed cutover plan with schedule inventory, lock/drain procedure, rollback trigger, role approvals, and secret rotation. This task stops before Production.
 
-The old worker and Vercel Cron configuration remain untouched in this implementation. Keeping old code is a rollback affordance, not permission for simultaneous execution. Any deployment must explicitly choose the owner per flow and verify no duplicate schedule.
+The legacy worker source remains available as rollback code. Release B removes the root Vercel Cron declaration and retires the legacy report endpoint in the local source baseline; this does not change an already deployed Vercel schedule or any external schedule. The live state, owner, and replacement must be verified before any authorized deployment/cutover. Keeping old worker code is a rollback affordance, not permission for simultaneous execution. Any deployment must explicitly choose the owner per flow and verify no duplicate schedule.
 
 ## Migration safety
 

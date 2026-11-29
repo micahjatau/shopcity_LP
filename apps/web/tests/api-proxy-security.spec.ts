@@ -1,8 +1,10 @@
 import {
+  hasReservedVercelProtectionQuery,
   isTrustedShopcityBrowserOrigin,
   requiresShopcityBffIdentity,
   resolveShopcityBackendBaseUrl,
   resolveShopcityBffHeaders,
+  resolveShopcityVercelProtectionHeaders,
 } from '../lib/api-proxy-security';
 
 const testSecret = Buffer.alloc(32, 7).toString('base64url');
@@ -138,6 +140,121 @@ describe('API proxy security configuration', () => {
       'x-shopcity-bff-token': testSecret,
       'x-shopcity-deployment-environment': 'preview',
     });
+  });
+
+  it('adds a Preview bypass only for the exact trusted HTTPS API origin', () => {
+    const env = {
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_TARGET_ENV: 'preview',
+      SHOPCITY_DEPLOYMENT_ENV: 'preview',
+      SHOPCITY_API_PROTECTION_BYPASS_TOKEN: 'test-only-vercel-bypass-token',
+      SHOPCITY_API_TRUSTED_ORIGIN: 'https://shopcity-api-preview.example',
+    };
+
+    expect(
+      resolveShopcityVercelProtectionHeaders(
+        'https://shopcity-api-preview.example',
+        env,
+      ),
+    ).toEqual({
+      'x-vercel-protection-bypass': 'test-only-vercel-bypass-token',
+    });
+    expect(
+      resolveShopcityVercelProtectionHeaders(
+        'https://shopcity-api-staging.example',
+        {
+          ...env,
+          VERCEL_TARGET_ENV: 'staging',
+          SHOPCITY_DEPLOYMENT_ENV: 'staging',
+          SHOPCITY_API_TRUSTED_ORIGIN: 'https://shopcity-api-staging.example',
+        },
+      ),
+    ).toEqual({
+      'x-vercel-protection-bypass': 'test-only-vercel-bypass-token',
+    });
+    expect(
+      resolveShopcityVercelProtectionHeaders('https://attacker.example', env),
+    ).toBeNull();
+    expect(
+      resolveShopcityVercelProtectionHeaders(
+        'https://shopcity-api-preview.example',
+        {
+          ...env,
+          SHOPCITY_BFF_SHARED_SECRET: env.SHOPCITY_API_PROTECTION_BYPASS_TOKEN,
+        },
+      ),
+    ).toBeNull();
+    expect(
+      resolveShopcityVercelProtectionHeaders(
+        'https://shopcity-api-preview.example',
+        {
+          ...env,
+          VERCEL_AUTOMATION_BYPASS_SECRET:
+            env.SHOPCITY_API_PROTECTION_BYPASS_TOKEN,
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it('fails closed on missing, malformed, cross-environment, or noncanonical Preview protection config', () => {
+    const previewEnvironment = {
+      NODE_ENV: 'production',
+      VERCEL_ENV: 'preview',
+      VERCEL_TARGET_ENV: 'preview',
+      SHOPCITY_DEPLOYMENT_ENV: 'preview',
+    };
+    const backendOrigin = 'https://shopcity-api-preview.example';
+
+    expect(
+      resolveShopcityVercelProtectionHeaders(backendOrigin, previewEnvironment),
+    ).toBeNull();
+    expect(
+      resolveShopcityVercelProtectionHeaders(backendOrigin, {
+        ...previewEnvironment,
+        SHOPCITY_API_PROTECTION_BYPASS_TOKEN: 'test-only-token',
+        SHOPCITY_API_TRUSTED_ORIGIN:
+          'https://shopcity-api-preview.example/path',
+      }),
+    ).toBeNull();
+    expect(
+      resolveShopcityVercelProtectionHeaders(backendOrigin, {
+        ...previewEnvironment,
+        SHOPCITY_API_PROTECTION_BYPASS_TOKEN: 'test-only-token',
+        SHOPCITY_API_TRUSTED_ORIGIN: 'http://shopcity-api-preview.example',
+      }),
+    ).toBeNull();
+    expect(
+      resolveShopcityVercelProtectionHeaders(backendOrigin, {
+        ...previewEnvironment,
+        VERCEL_ENV: 'production',
+        VERCEL_TARGET_ENV: 'production',
+        SHOPCITY_DEPLOYMENT_ENV: 'production',
+        SHOPCITY_API_PROTECTION_BYPASS_TOKEN: 'test-only-token',
+        SHOPCITY_API_TRUSTED_ORIGIN: backendOrigin,
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps local development token-free and rejects reserved Vercel bypass query parameters', () => {
+    expect(
+      resolveShopcityVercelProtectionHeaders('http://127.0.0.1:3000', {
+        NODE_ENV: 'development',
+      }),
+    ).toEqual({});
+    expect(
+      resolveShopcityVercelProtectionHeaders('http://127.0.0.1:3000', {
+        NODE_ENV: 'development',
+        SHOPCITY_API_PROTECTION_BYPASS_TOKEN: 'test-only-token',
+      }),
+    ).toBeNull();
+    expect(
+      hasReservedVercelProtectionQuery('?x-vercel-protection-bypass=forged'),
+    ).toBe(true);
+    expect(
+      hasReservedVercelProtectionQuery('?X-VERCEL-SET-BYPASS-COOKIE=true'),
+    ).toBe(true);
+    expect(hasReservedVercelProtectionQuery('?page=2')).toBe(false);
   });
 
   it('does not require a secret for local development and scopes the BFF gate to auth POSTs', () => {

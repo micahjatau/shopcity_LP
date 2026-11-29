@@ -11,7 +11,7 @@ The Nest API currently has a long-lived worker that starts BullMQ/Redis outbox e
 
 After staged, per-flow cutover, Supabase `pg_cron` will be the sole scheduler for background flows F0–F10, including report materialization. Cron will dispatch protected, environment-scoped POST requests through `pg_net` to the Nest API. Nest remains the owner of business rules, transactional financial writes, audit records, transactional outbox, SMS safety, report materialization, retries, and domain idempotency. PostgreSQL row locks and durable cursor leases provide bounded claims/progress; `pg_net` transport status is not completion evidence.
 
-The existing worker, Redis, and Vercel Cron remain unchanged until a separate approved cutover. No two owners may run the same flow concurrently. The API must not require Redis for scheduled job claims, but Redis-backed auth throttling must remain available and unchanged.
+The legacy worker source and Redis remain available as rollback/required infrastructure. Release B removes the root Vercel Cron declaration and makes the legacy report-materialization route return `410 Gone` in the local source baseline; this does not change any already deployed Vercel schedule or cron-job.org job. The live state and every external scheduler owner must be verified before an authorized deployment/cutover. No two owners may run the same flow concurrently. The API must not require Redis for scheduled job claims, but Redis-backed auth throttling must remain available and unchanged.
 
 ## Consequences
 

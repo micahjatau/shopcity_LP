@@ -4,6 +4,10 @@
 
 This runbook applies to Preview validation only. No Production migration, secret, Cron schedule, worker retirement, Vercel schedule removal, live SMS activation, or historical SMS replay is authorized by the current change. The Preview validation report is `docs/release-evidence/workerless-preview-validation-report.md`. Do not proceed while it is marked BLOCKED.
 
+### Release B source-only addendum
+
+Release B removes the root Vercel Cron declaration and makes the legacy report-materialization route return `410 Gone` in the local source baseline. No deployed Vercel settings or external scheduler were changed. Prior statements below about a known Production Vercel Cron and disabled Preview Supabase schedules are dated evidence, not a fresh live inventory. Keep all seven Preview schedules inactive; verify current remote status and all external owners before any separately authorized rollout. See `docs/release-evidence/release-b-vercel-preview-compatibility.md`.
+
 ## Before Preview
 
 - **Credential-exposure stop:** the owner confirmed rotation, authorized one read-only schema/history clone, and has confirmed all authorized consumers were updated. Do not read, print, copy, or reuse the old value. No further Preview access occurred in the local-only phase; any Preview push, migration, or schedule change still needs separate explicit authorization.

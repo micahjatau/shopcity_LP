@@ -2594,3 +2594,13 @@ LocalBackend.detect_changes({scope: "all"})  # CRITICAL, 17 files / 59 symbols /
 LocalBackend.impact({target: "buildRevalidatedReminderCandidate", direction: "upstream"})  # HIGH, exact; 7 symbols
 LocalBackend.impact({target: "enqueueDueReminders", direction: "upstream"})  # LOW, exact; 10 symbols / 3 direct callers
 ```
+
+### 2026-11-29 — Release B protected Preview BFF and scheduler compatibility
+
+Before implementation, GitNexus upstream impact for `resolveShopcityBackendBaseUrl` was **CRITICAL/exact** (9 impacted symbols, 2 direct callers, 7 affected HTTP-method processes); `proxyRequest` was **CRITICAL/exact** (7 direct callers, all seven HTTP methods); and `ReportMaterializationCronController` was **LOW/exact** (6 impacted symbols, 2 direct, no execution processes). These per-symbol results came from the available graph before edits; the affected symbols were unchanged between the candidate base and the inspected worktree. A subsequent `npm run gitnexus:analyze` indexed the Release B worktree at parent commit `591ff125`; `detect-changes --scope all` then reported **HIGH** (23 files, 25 symbols, 14 execution processes). The flows are the shared BFF method paths through deployment-environment resolution and trusted-origin parsing; source review and 24 focused frontend tests cover all seven HTTP methods, origin pinning, forged browser-header rejection, pre-network fail-closed behavior, and redirect non-following. The legacy report controller returns 410 with no DB/materializer dependency; the F7 materializer remains in the Supabase scheduler path. GitNexus analysis temporarily regenerated `AGENTS.md`/`CLAUDE.md`; those generated changes were restored and are excluded from the final worktree. The final staged-scope check reports **HIGH** (33 files, 99 symbols, 14 affected execution processes). All 14 are the same seven BFF HTTP methods traversing deployment-environment resolution and trusted-origin parsing; the higher staged symbol count includes newly staged tests and documentation. No financial, auth-session, tenant, POS, or scheduler business-handler symbol was changed. GitNexus analysis temporarily regenerated `AGENTS.md`/`CLAUDE.md`; those generated changes were restored and are excluded from the final staged scope. The owner-reviewed aggregate remains HIGH and is accepted only for this local Release B commit; it is not deployment approval. No remote changes were made.
+
+```text
+npm run proposal:impact -- --file apps/web/lib/api-proxy-security.ts resolveShopcityBackendBaseUrl
+npm run proposal:impact -- --file 'apps/web/app/api/v1/[...path]/route.ts' proxyRequest
+npm run proposal:impact -- --file src/modules/reports/report-materialization-cron.controller.ts ReportMaterializationCronController
+```

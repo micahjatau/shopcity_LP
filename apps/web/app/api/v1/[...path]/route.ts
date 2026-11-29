@@ -5,10 +5,12 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import type { NextRequest } from 'next/server';
 import {
+  hasReservedVercelProtectionQuery,
   isTrustedShopcityBrowserOrigin,
   requiresShopcityBffIdentity,
   resolveShopcityBackendBaseUrl,
   resolveShopcityBffHeaders,
+  resolveShopcityVercelProtectionHeaders,
 } from '../../../../lib/api-proxy-security';
 
 const BACKEND_REQUEST_TIMEOUT_MS = 10000;
@@ -42,6 +44,30 @@ async function proxyRequest(request: NextRequest) {
       503,
       'BACKEND_UNAVAILABLE',
       'The ShopCity API is temporarily unavailable.',
+      requestId,
+    );
+  }
+
+  if (hasReservedVercelProtectionQuery(request.nextUrl.search)) {
+    return proxyFailure(
+      request,
+      400,
+      'PROXY_CONFIGURATION_HEADER_REJECTED',
+      'The request contains a reserved deployment-protection parameter.',
+      requestId,
+    );
+  }
+
+  const protectionHeaders = resolveShopcityVercelProtectionHeaders(
+    backendBaseUrl,
+    process.env,
+  );
+  if (!protectionHeaders) {
+    return proxyFailure(
+      request,
+      503,
+      'API_PROTECTION_CONFIGURATION_INVALID',
+      'The ShopCity API connection is temporarily unavailable.',
       requestId,
     );
   }
@@ -93,6 +119,9 @@ async function proxyRequest(request: NextRequest) {
     }
   });
   for (const [name, value] of Object.entries(bffHeaders ?? {})) {
+    headers.set(name, value);
+  }
+  for (const [name, value] of Object.entries(protectionHeaders)) {
     headers.set(name, value);
   }
   headers.set('x-request-id', requestId);
