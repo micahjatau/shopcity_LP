@@ -89,3 +89,53 @@ Stop and retain F7-off state if target identity/SHA is uncertain, backup/restore
 | Seven-family parity and transition matrix | Partial local only            | See report parity and timezone reviews                          |
 | Representative benchmark/SLO              | Not run                       | Existing local benchmark is synthetic                           |
 | Scheduler/SMS/flag state attestation      | Not verified remotely         | Keep schedules inactive, SMS disabled, F7 off, F8 unconditional |
+
+## Corrective candidate addendum — frozen Release B
+
+Updated against frozen base `ac466fabdd2b9210c4efe07f575c7de1b4de3975`, parent `b6b6fc9cad65afcca6335edddddc891c194ef3ce`, Release A `591ff1251ff3960dd60d473698f0eb0a606cc993`. The correction remains uncommitted in an isolated detached worktree; no commit SHA exists yet. This does not amend or rewrite any frozen commit. No remote target was accessed.
+
+### Migration checksum and trigger reconciliation
+
+Migration `prisma/migrations/20261129220000_f7_report_freshness_work/migration.sql` SHA-256: `535515ab21cf8878a18108226d0e75b261f4e9268c3f89e59257cba951581048` (unchanged from frozen candidate).
+
+The affected financial-schema test now asserts the complete inventory, not only an aggregate count:
+
+- **25 original financial integrity triggers** remain by exact table/name/function/event-mask/deferral signature: `Adjustment` (3: `prevent_adjustment_evidence_update`, `prevent_adjustment_orphan_insert_update`, `validate_adjustment_ledger_source_insert_update`); `AllocationRestoration` (4: prevent delete/update, validate commit-state insert, validate restoration total insert); `CreditExpiry` (3: prevent delete/update, validate commit-state insert); `CreditLot` (7: prevent delete, prevent source update, validate balance-evidence update, lifecycle insert/update, source insert/update); `LoyaltyLedgerEntry` (3: prevent confirmed-ledger delete/update, validate commit-state insert); `Receipt` (1: prevent evidence update); `Redemption` (1: prevent evidence update); `RedemptionAllocation` (3: prevent delete/update, validate commit-state insert). Names, relation, target function, event mask, and deferred/initially-deferred flags are compared to fixed expectations. Existing financial reconciliation, immutable-ledger, allocation/restoration and expiry assertions remain in place.
+- **45 intentional F7 invalidation triggers**, five on each of `AllocationRestoration`, `Approval`, `AuditLog`, `CreditExpiry`, `CreditLot`, `LoyaltyLedgerEntry`, `Receipt`, `Redemption`, and `RedemptionAllocation`: statement-level AFTER INSERT, UPDATE, DELETE and TRUNCATE each target `shopcity_scheduler.queue_report_invalidation_statement()`; row-level AFTER INSERT OR UPDATE OR DELETE with `pg_trigger_depth() > 1` targets `shopcity_scheduler.queue_report_invalidation_nested()`. Exact table, name, function and PostgreSQL event mask are asserted; missing, duplicate, or unexpected inventory fails the test. This explains the 25-to-70 count without weakening financial checks.
+- The migration's additional tenant initialization and recovery-audit triggers are outside the 45 financial-table invalidation inventory and remain separately covered by report-materialization tests.
+
+Invalidation inserts are transaction-local and coalesced by `(txid_current(), tenantId)`. The deferred, initially-deferred `report_materialization_invalidation_commit` constraint trigger applies the generation increment and deletes the queued invalidation within the same source transaction; rollback must remove both source change and invalidation. Tenant IDs are selected from source rows, and the durable work key/FK is tenant-scoped. Disposable tests cover transactional invalidation and tenant isolation; they do not certify target RLS or privileged role behavior.
+
+### Owner security checklist and required attestations
+
+The migration revokes PUBLIC execution on helper functions. `SECURITY DEFINER` helpers pin `search_path=pg_catalog`. During migration, the executor's `current_user` and `postgres` are conditionally granted scheduler-schema USAGE and F7 function EXECUTE. PUBLIC/browser-role access to work, invalidation and recovery-audit relations/functions is revoked; `anon`, `authenticated`, and `service_role` are explicitly revoked where present. These are migration-file facts, **not proof of actual Preview ACLs**.
+
+Before any Preview migration or activation, the database owner must inspect and record the actual target's:
+
+1. Migration executor identity, function/table/schema owners, `prosecdef`, `proconfig`, function definitions, ACLs, inherited memberships, effective `USAGE`/`EXECUTE`/table privileges, and `has_function_privilege` results. Verify that runtime roles have only intended F7 calls and no direct mutation of work/audit state.
+2. `rolsuper`, `rolbypassrls`, RLS policies and effective policy behavior for the app role and every `SECURITY DEFINER` owner; ensure cross-tenant access is impossible for ordinary app roles.
+3. All API, service, admin, import, external integration, direct SQL, cascade, bulk, maintenance, replication, restore and migration writers. Document an owner and source for each. Confirm enabled trigger name/relation/function/event/arguments and definition against the migration.
+4. `session_replication_role`, superuser/owner trigger disable/drop/replace, TRUNCATE, restore/replication and DDL bypass paths; define prevention, monitoring and recovery for privileged operations. Any unknown writer, grant, owner or bypass keeps F7 disabled.
+5. No outbound provider/network operation or scheduler activation is performed by this migration; check `pg_net`, extensions, Cron and external writers read-only during authorized review.
+
+A full repeated writer or trigger-inventory attestation does not replace review of the target's actual grants and role ownership. Unconditional processing remains the safe mode while these facts are unknown.
+
+### Backup, isolated restore and sequential migration rehearsal
+
+Required written database-owner and backup-owner authorization must name the Preview project, exact SHA, snapshot/restore point, isolated non-serving destination, operator, access restrictions and retention/destruction plan. Then:
+
+1. Create and verify a provider-supported pre-change backup/restore point. Record backup ID/time/completion and confirm the restore itself—not merely its request—succeeds.
+2. Restore to an isolated, outbound-disabled PostgreSQL clone; independently verify project/database identity and migration head. Never aim application, API, Cron, worker, SMS or financial processes at the clone.
+3. Verify the frozen migration checksum above and sequentially apply the final approved migration chain **only to that isolated clone** with the lockfile-pinned Prisma CLI (`DATABASE_URL=<isolated-restore-url> npx prisma migrate deploy`). Capture migration status/checksum, pre/post row counts, all trigger/function/grant inventory, financial invariants, and report outputs. This must include representative tenant/branch volumes and migration lock/timing evidence.
+4. Run protected-backup suites only after explicit approval and securely provisioned paths: `SHOPCITY_SHARED_SCHEMA_DUMP_PATH` and `SHOPCITY_SHARED_DATA_DUMP_PATH` for `test/financial-repair-restore.int-spec.ts` and `test/device-binding-shared-backup.int-spec.ts`. Without approved protected inputs, keep these cases skipped; do not fabricate paths or access protected contents.
+5. Reconcile ledger aggregates and lot balances before/after; run the seven-family Lagos parity checks and zero-cross-tenant checks; verify recovery and restore behavior. Preserve only access-controlled evidence, no secrets/PII.
+
+### Rollback and forward recovery
+
+This is additive report-work schema/trigger infrastructure and must not edit or delete ledger history. Before a shared apply, if migration has not started, stop and retain the prior schema. If an isolated rehearsal fails, discard/retain the clone per owner instruction and keep the shared target untouched. If a shared apply is separately authorized and an application issue follows, keep `SCHEDULED_F7_ELIGIBILITY_ENABLED=false`, retain F8 unconditional and SMS disabled, stop new scheduled work through the approved scheduler-owner procedure, preserve audit/work evidence, and use an approved forward fix. Do not manually drop triggers/tables or reverse an applied shared migration. Restore from the approved backup only under a separate recovery authorization and only after confirming restore point, write-loss boundary and business-owner approval. Rehearse both forward recovery and restore/rollback decision tree on the isolated clone first.
+
+### Lagos report parity and timezone configuration finding
+
+The new disposable historical parity suite uses `Africa/Lagos`, Lagos local midnight, UTC database timestamps, integer-kobo expected totals and a Dec-31/Jan-1 month/year boundary. It covers a confirmed purchase/earn, redemption and later reversal/restoration, credit/debit adjustments, historical expiry, five SMS statuses and materialization state. The old UTC calendar cutoff returns **2,000 kobo** for the Jan-1 redemption-day ending balance; authoritative Lagos closing balance is **1,700 kobo**. The corrected local code uses the existing timezone-aware `endOfReportDate(reportDate, scope.timezone, asOf)` boundary and matches the independent total. No ledger records or persisted timezone settings are modified.
+
+Configuration caveat: Prisma's branch timezone defaults to `Africa/Lagos`, and `SHOPCITY_TIMEZONE` defaults to Lagos. The report materializer uses persisted `Branch.timezone` for branch-scoped summaries; tenant scope uses the configured default. Existing Admin branch APIs can change the stored IANA timezone. Thus a non-Lagos branch value can override the owner directive. No Preview/Production records were queried, and actual target values are **unknown**. Before Preview, an authorized read-only check must establish all operating branches are configured as `Africa/Lagos`; report any differing values and obtain approval before a separate data/configuration correction. This package does not change branch/tenant configuration or remove the existing functionality.

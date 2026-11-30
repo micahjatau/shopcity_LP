@@ -89,6 +89,240 @@ const missingFunctions = [
   'validate_redemption_allocation_commit_state()',
 ] as const;
 
+const expectedFinancialTriggerInventory = [
+  [
+    'Adjustment',
+    'prevent_adjustment_evidence_update',
+    'prevent_adjustment_evidence_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'Adjustment',
+    'prevent_adjustment_orphan_insert_update',
+    'prevent_adjustment_orphan_mutation',
+    23,
+    false,
+    false,
+  ],
+  [
+    'Adjustment',
+    'validate_adjustment_ledger_source_insert_update',
+    'validate_adjustment_ledger_source',
+    23,
+    false,
+    false,
+  ],
+  [
+    'AllocationRestoration',
+    'prevent_allocation_restoration_delete',
+    'prevent_allocation_restoration_mutation',
+    11,
+    false,
+    false,
+  ],
+  [
+    'AllocationRestoration',
+    'prevent_allocation_restoration_update',
+    'prevent_allocation_restoration_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'AllocationRestoration',
+    'validate_allocation_restoration_commit_state_insert',
+    'validate_allocation_restoration_commit_state',
+    5,
+    true,
+    true,
+  ],
+  [
+    'AllocationRestoration',
+    'validate_allocation_restoration_total_insert',
+    'validate_allocation_restoration_total',
+    5,
+    true,
+    true,
+  ],
+  [
+    'CreditExpiry',
+    'prevent_credit_expiry_delete',
+    'prevent_credit_expiry_mutation',
+    11,
+    false,
+    false,
+  ],
+  [
+    'CreditExpiry',
+    'prevent_credit_expiry_update',
+    'prevent_credit_expiry_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'CreditExpiry',
+    'validate_credit_expiry_commit_state_insert',
+    'validate_credit_expiry_commit_state',
+    5,
+    true,
+    true,
+  ],
+  [
+    'CreditLot',
+    'prevent_credit_lot_delete',
+    'prevent_credit_lot_delete',
+    11,
+    false,
+    false,
+  ],
+  [
+    'CreditLot',
+    'prevent_credit_lot_source_update',
+    'prevent_credit_lot_source_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'CreditLot',
+    'validate_credit_lot_balance_evidence_update',
+    'validate_credit_lot_balance_evidence',
+    17,
+    true,
+    true,
+  ],
+  [
+    'CreditLot',
+    'validate_credit_lot_lifecycle_insert',
+    'validate_credit_lot_lifecycle',
+    7,
+    false,
+    false,
+  ],
+  [
+    'CreditLot',
+    'validate_credit_lot_lifecycle_update',
+    'validate_credit_lot_lifecycle',
+    19,
+    false,
+    false,
+  ],
+  [
+    'CreditLot',
+    'validate_credit_lot_source_insert',
+    'validate_credit_lot_source',
+    7,
+    false,
+    false,
+  ],
+  [
+    'CreditLot',
+    'validate_credit_lot_source_update',
+    'validate_credit_lot_source',
+    19,
+    false,
+    false,
+  ],
+  [
+    'LoyaltyLedgerEntry',
+    'prevent_confirmed_ledger_delete',
+    'prevent_confirmed_ledger_mutation',
+    11,
+    false,
+    false,
+  ],
+  [
+    'LoyaltyLedgerEntry',
+    'prevent_confirmed_ledger_update',
+    'prevent_confirmed_ledger_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'LoyaltyLedgerEntry',
+    'validate_ledger_entry_commit_state_insert',
+    'validate_ledger_entry_commit_state',
+    5,
+    true,
+    true,
+  ],
+  [
+    'Receipt',
+    'prevent_receipt_evidence_update',
+    'prevent_receipt_evidence_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'Redemption',
+    'prevent_redemption_evidence_update',
+    'prevent_redemption_evidence_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'RedemptionAllocation',
+    'prevent_redemption_allocation_delete',
+    'prevent_redemption_allocation_mutation',
+    11,
+    false,
+    false,
+  ],
+  [
+    'RedemptionAllocation',
+    'prevent_redemption_allocation_update',
+    'prevent_redemption_allocation_mutation',
+    19,
+    false,
+    false,
+  ],
+  [
+    'RedemptionAllocation',
+    'validate_redemption_allocation_commit_state_insert',
+    'validate_redemption_allocation_commit_state',
+    5,
+    true,
+    true,
+  ],
+] as const;
+
+const reportInvalidationTables = [
+  'AllocationRestoration',
+  'Approval',
+  'AuditLog',
+  'CreditExpiry',
+  'CreditLot',
+  'LoyaltyLedgerEntry',
+  'Receipt',
+  'Redemption',
+  'RedemptionAllocation',
+] as const;
+const reportInvalidationKinds = [
+  ['insert', 4, 'queue_report_invalidation_statement'],
+  ['update', 16, 'queue_report_invalidation_statement'],
+  ['delete', 8, 'queue_report_invalidation_statement'],
+  ['truncate', 32, 'queue_report_invalidation_statement'],
+  ['nested', 29, 'queue_report_invalidation_nested'],
+] as const;
+const expectedReportInvalidationTriggerInventory = reportInvalidationTables
+  .flatMap((table) =>
+    reportInvalidationKinds.map(([kind, eventMask, fn]) => [
+      table,
+      `${table}_report_invalidation_${kind}`,
+      fn,
+      eventMask,
+    ]),
+  )
+  .sort((left, right) =>
+    `${left[0]}:${left[1]}`.localeCompare(`${right[0]}:${right[1]}`),
+  );
+
 const previewTables = [
   'AuditLog',
   'Receipt',
@@ -233,7 +467,13 @@ describe('financial schema reconciliation (PostgreSQL 17.6 integration)', () => 
     });
 
     const inventory = await readGuardInventory(prisma);
-    expect(inventory.triggerCount).toBe(25);
+    expect(inventory.financialTriggers).toEqual(
+      expectedFinancialTriggerInventory,
+    );
+    expect(inventory.reportInvalidationTriggers).toEqual(
+      expectedReportInvalidationTriggerInventory,
+    );
+    expect(inventory.triggerCount).toBe(70);
     expect(inventory.checkCount).toBe(20);
     expect(inventory.reconciledFunctionCount).toBe(15);
     expect(inventory.rlsTableCount).toBe(previewTables.length);
@@ -654,6 +894,8 @@ async function readGuardInventory(prisma: PrismaClient) {
     await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
     const [
       triggers,
+      financialTriggers,
+      reportInvalidationTriggers,
       checks,
       functions,
       rls,
@@ -666,6 +908,24 @@ async function readGuardInventory(prisma: PrismaClient) {
       tx.$queryRaw<
         { count: number }[]
       >`SELECT count(*)::int AS count FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY(ARRAY['AuditLog','Receipt','Approval','CreditExpiry','CreditLot','LoyaltyLedgerEntry','RedemptionAllocation','AllocationRestoration','Adjustment','Redemption']::text[]) AND NOT t.tgisinternal`,
+      tx.$queryRaw<
+        {
+          table_name: string;
+          trigger_name: string;
+          function_name: string;
+          event_mask: number;
+          deferrable: boolean;
+          initially_deferred: boolean;
+        }[]
+      >`SELECT c.relname AS table_name, t.tgname AS trigger_name, p.proname AS function_name, t.tgtype::int AS event_mask, t.tgdeferrable AS deferrable, t.tginitdeferred AS initially_deferred FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='public' AND c.relname=ANY(ARRAY['Adjustment','AllocationRestoration','CreditExpiry','CreditLot','LoyaltyLedgerEntry','Receipt','Redemption','RedemptionAllocation']::text[]) AND NOT t.tgisinternal AND position('_report_invalidation_' IN t.tgname)=0 ORDER BY c.relname,t.tgname`,
+      tx.$queryRaw<
+        {
+          table_name: string;
+          trigger_name: string;
+          function_name: string;
+          event_mask: number;
+        }[]
+      >`SELECT c.relname AS table_name, t.tgname AS trigger_name, p.proname AS function_name, t.tgtype::int AS event_mask FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_proc p ON p.oid=t.tgfoid WHERE n.nspname='public' AND c.relname=ANY(ARRAY['AllocationRestoration','Approval','AuditLog','CreditExpiry','CreditLot','LoyaltyLedgerEntry','Receipt','Redemption','RedemptionAllocation']::text[]) AND position('_report_invalidation_' IN t.tgname)>0 AND NOT t.tgisinternal ORDER BY c.relname,t.tgname`,
       tx.$queryRaw<
         { count: number }[]
       >`SELECT count(*)::int AS count FROM pg_constraint x JOIN pg_class c ON c.oid=x.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname=ANY(ARRAY['AuditLog','Receipt','Approval','CreditExpiry','CreditLot','LoyaltyLedgerEntry','RedemptionAllocation','AllocationRestoration','Adjustment','Redemption']::text[]) AND x.contype='c'`,
@@ -693,6 +953,20 @@ async function readGuardInventory(prisma: PrismaClient) {
     ]);
     return {
       triggerCount: triggers[0].count,
+      financialTriggers: financialTriggers.map((trigger) => [
+        trigger.table_name,
+        trigger.trigger_name,
+        trigger.function_name,
+        trigger.event_mask,
+        trigger.deferrable,
+        trigger.initially_deferred,
+      ]),
+      reportInvalidationTriggers: reportInvalidationTriggers.map((trigger) => [
+        trigger.table_name,
+        trigger.trigger_name,
+        trigger.function_name,
+        trigger.event_mask,
+      ]),
       checkCount: checks[0].count,
       reconciledFunctionCount: functions[0].count,
       rlsTableCount: rls[0].count,

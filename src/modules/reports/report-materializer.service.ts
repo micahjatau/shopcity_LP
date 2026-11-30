@@ -1311,7 +1311,7 @@ function buildRedemptionSummaries(
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([reportDate, entry]) => {
       const dayStart = toDate(reportDate);
-      const dayEnd = new Date(dayStart.getTime() + 86_400_000 - 1);
+      const dayEnd = endOfReportDate(reportDate, scope.timezone, asOf);
       const balances = buildLotBalances(source, dayEnd);
       const endingBalanceKobo = lots
         .filter((lot) => lot.expiresAt > dayEnd)
