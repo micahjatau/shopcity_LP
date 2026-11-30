@@ -156,6 +156,25 @@ describe('ScheduledJobsService', () => {
             callback(tx),
         );
       const executeRaw = jest.fn().mockResolvedValue(0);
+      const f7QueryRaw = jest
+        .fn()
+        .mockImplementation(
+          (strings: TemplateStringsArray, ...values: unknown[]) => {
+            const sql = strings.join(' ');
+            if (sql.includes('f7_has_eligible_work'))
+              return [{ eligible: true }];
+            if (sql.includes('claim_f7_work')) {
+              return [
+                {
+                  tenantId: 'tenant-1',
+                  leaseToken: values[2] as string,
+                  sourceGeneration: 1n,
+                },
+              ];
+            }
+            return [];
+          },
+        );
       const prisma = {
         scheduledJobRun: {
           findUnique: jest.fn().mockResolvedValue(null),
@@ -169,6 +188,7 @@ describe('ScheduledJobsService', () => {
         tenant: { findMany: jest.fn().mockResolvedValue([{ id: 'tenant-1' }]) },
         $transaction: transaction,
         $executeRaw: executeRaw,
+        $queryRaw: f7QueryRaw,
       };
       const creditExpiry = {
         expireDueCredit: jest.fn().mockResolvedValue({
@@ -193,15 +213,18 @@ describe('ScheduledJobsService', () => {
       };
       const materializer = {
         rebuildTenant: jest
-          .fn<Promise<void>, [string, { materializedAt?: Date; asOf?: Date }]>()
+          .fn<Promise<void>, [string, Record<string, unknown>]>()
           .mockResolvedValue(undefined),
+        f7ConfigurationFingerprint: jest.fn().mockReturnValue('a'.repeat(64)),
       };
       const service = new ScheduledJobsService(
         prisma as never,
         {
-          get: jest.fn((key: string, fallback?: unknown) =>
-            key === 'SCHEDULER_ENVIRONMENT' ? 'preview' : fallback,
-          ),
+          get: jest.fn((key: string, fallback?: unknown) => {
+            if (key === 'SCHEDULER_ENVIRONMENT') return 'preview';
+            if (key === 'SCHEDULED_F7_ELIGIBILITY_ENABLED') return true;
+            return fallback;
+          }),
         } as unknown as ConfigService,
         {} as never,
         creditExpiry as never,
@@ -238,29 +261,17 @@ describe('ScheduledJobsService', () => {
           expect(outbox.pollDeliveryReportsOnce).toHaveBeenCalledTimes(1);
           break;
         case 'F7': {
-          const rebuildCall = materializer.rebuildTenant.mock.calls[0];
-          expect(rebuildCall?.[0]).toBe('tenant-1');
-          expect(rebuildCall?.[1]?.asOf).toBeInstanceOf(Date);
-          const cursorCreateMock = prisma.scheduledJobCursor
-            .create as unknown as jest.Mock<
-            unknown,
-            [
-              {
-                data: {
-                  jobKey: string;
-                  cursor: string | null;
-                  leaseToken: string;
-                  leaseExpiresAt: Date;
-                };
-              },
-            ]
-          >;
-          const leaseExpiresAt =
-            cursorCreateMock.mock.calls[0]?.[0].data.leaseExpiresAt;
-          expect(leaseExpiresAt).toBeInstanceOf(Date);
-          const leaseRemainingMs = leaseExpiresAt.getTime() - Date.now();
-          expect(leaseRemainingMs).toBeGreaterThan(6 * 60_000);
-          expect(leaseRemainingMs).toBeLessThanOrEqual(7 * 60_000);
+          const [rebuildTenantId, rebuildOptions] =
+            materializer.rebuildTenant.mock.calls[0] ?? [];
+          expect(rebuildTenantId).toBe('tenant-1');
+          expect(rebuildOptions?.asOf).toBeInstanceOf(Date);
+          expect(rebuildOptions?.materializedAt).toBeInstanceOf(Date);
+          expect(rebuildOptions?.f7LeaseToken).toMatch(/^[0-9a-f-]{36}$/);
+          expect(rebuildOptions?.f7ConfigurationFingerprint).toBe(
+            'a'.repeat(64),
+          );
+          expect(f7QueryRaw).toHaveBeenCalledTimes(2);
+          expect(prisma.scheduledJobCursor.create).not.toHaveBeenCalled();
           break;
         }
         case 'F8':

@@ -7,6 +7,9 @@ import { redemptionStatusAt, smsStatusAt } from './report-snapshot';
 
 const DEFAULT_DORMANT_CUSTOMER_DAYS = 90;
 const DEFAULT_REPORT_TIME_ZONE = 'Africa/Lagos';
+const REPORT_DEFINITION_VERSION = 'f7-tenant-full-rebuild-v1';
+const MAX_RECONCILIATION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const REPORT_SNAPSHOT_RETRY_LIMIT = 2;
 
 type ReportScope = 'TENANT' | 'BRANCH';
 
@@ -14,6 +17,8 @@ interface MaterializeOptions {
   asOf?: Date;
   materializedAt?: Date;
   dormantCustomerDays?: number;
+  f7LeaseToken?: string;
+  f7ConfigurationFingerprint?: string;
 }
 
 interface BranchRecord {
@@ -206,6 +211,21 @@ export class ReportMaterializerService {
     await this.materialize(tenantId, null, options);
   }
 
+  f7ConfigurationFingerprint(
+    dormantCustomerDays = DEFAULT_DORMANT_CUSTOMER_DAYS,
+  ): string {
+    const configuration = {
+      reportDefinition: REPORT_DEFINITION_VERSION,
+      reportTimeZone: this.reportTimeZone(),
+      dormantCustomerDays,
+      maxReconciliationIntervalMs: MAX_RECONCILIATION_INTERVAL_MS,
+      liabilityAgeBucketsDays: [30, 60, 90],
+    };
+    return createHash('sha256')
+      .update(JSON.stringify(configuration))
+      .digest('hex');
+  }
+
   private async materialize(
     tenantId: string,
     branchId: string | null,
@@ -215,6 +235,14 @@ export class ReportMaterializerService {
     const asOf = options.asOf ?? materializedAt;
     const dormantCustomerDays =
       options.dormantCustomerDays ?? DEFAULT_DORMANT_CUSTOMER_DAYS;
+    const reportTimeZone = this.reportTimeZone();
+    const configurationFingerprint =
+      options.f7ConfigurationFingerprint ??
+      this.f7ConfigurationFingerprint(dormantCustomerDays);
+
+    if (options.f7LeaseToken && branchId) {
+      throw new Error('F7 work leases are valid only for tenant rebuilds.');
+    }
 
     await this.upsertState(tenantId, branchId, {
       asOf,
@@ -224,49 +252,122 @@ export class ReportMaterializerService {
     });
 
     try {
-      await this.prisma.$transaction(
-        async (tx) => {
-          await acquireMaterializationLock(tx, tenantId);
+      let lastSnapshotError: unknown;
+      for (
+        let attempt = 0;
+        attempt <= REPORT_SNAPSHOT_RETRY_LIMIT;
+        attempt += 1
+      ) {
+        try {
+          await this.prisma.$transaction(
+            async (tx) => {
+              await acquireMaterializationLock(tx, tenantId);
+              let sourceGeneration: bigint | null = null;
+              if (options.f7LeaseToken) {
+                const [captured] = await tx.$queryRaw<
+                  Array<{ sourceGeneration: bigint }>
+                >`
+                  SELECT shopcity_scheduler.capture_f7_generation(
+                    ${tenantId}, ${options.f7LeaseToken}
+                  ) AS "sourceGeneration"
+                `;
+                sourceGeneration = captured?.sourceGeneration ?? null;
+                if (sourceGeneration === null) {
+                  throw new Error('F7 source generation was not captured.');
+                }
+              }
 
-          const source = await this.loadSourceData(tx, tenantId, asOf);
-          const plan = branchId
-            ? buildBranchPlan(
-                source,
-                tenantId,
-                branchId,
-                asOf,
-                materializedAt,
-                dormantCustomerDays,
-                this.reportTimeZone(),
-              )
-            : buildTenantPlan(
-                source,
-                tenantId,
-                asOf,
-                materializedAt,
-                dormantCustomerDays,
-                this.reportTimeZone(),
-              );
+              const source = await this.loadSourceData(tx, tenantId, asOf);
+              const plan = branchId
+                ? buildBranchPlan(
+                    source,
+                    tenantId,
+                    branchId,
+                    asOf,
+                    materializedAt,
+                    dormantCustomerDays,
+                    reportTimeZone,
+                  )
+                : buildTenantPlan(
+                    source,
+                    tenantId,
+                    asOf,
+                    materializedAt,
+                    dormantCustomerDays,
+                    reportTimeZone,
+                  );
 
-          if (branchId) {
-            await deleteBranchRows(tx, tenantId, branchId);
-          } else {
-            await deleteTenantRows(tx, tenantId);
+              if (branchId) {
+                await deleteBranchRows(tx, tenantId, branchId);
+              } else {
+                await deleteTenantRows(tx, tenantId);
+              }
+
+              await insertRows(tx, plan);
+              await upsertStates(tx, tenantId, plan.materializationStates);
+
+              if (options.f7LeaseToken && sourceGeneration !== null) {
+                const nextReconciliationAt = nextReportReconciliationAt(
+                  materializedAt,
+                  [
+                    reportTimeZone,
+                    ...source.branches.map((branch) => branch.timezone),
+                  ],
+                );
+                const [acknowledgement] = await tx.$queryRaw<
+                  Array<{ acknowledged: boolean }>
+                >`
+                  SELECT shopcity_scheduler.acknowledge_f7_work(
+                    ${tenantId},
+                    ${options.f7LeaseToken},
+                    ${sourceGeneration},
+                    ${configurationFingerprint},
+                    ${materializedAt}::timestamptz,
+                    ${nextReconciliationAt}::timestamptz
+                  ) AS acknowledged
+                `;
+                if (!acknowledgement?.acknowledged) {
+                  throw new ReportMaterializationSnapshotConflictError();
+                }
+              }
+            },
+            {
+              isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+              maxWait: 10_000,
+              timeout: 30_000,
+            },
+          );
+          lastSnapshotError = undefined;
+          break;
+        } catch (error) {
+          lastSnapshotError = error;
+          if (
+            !isReportSnapshotConflict(error) ||
+            attempt >= REPORT_SNAPSHOT_RETRY_LIMIT
+          ) {
+            throw error instanceof Error
+              ? error
+              : new Error('Report snapshot failed.');
           }
-
-          await insertRows(tx, plan);
-          await upsertStates(tx, tenantId, plan.materializationStates);
-        },
-        { maxWait: 10_000, timeout: 30_000 },
-      );
+        }
+      }
+      if (lastSnapshotError !== undefined) {
+        throw lastSnapshotError instanceof Error
+          ? lastSnapshotError
+          : new Error('Report snapshot failed.');
+      }
     } catch (error) {
+      const failure =
+        error instanceof Error
+          ? error
+          : new Error('Report materialization failed.');
       await this.upsertState(tenantId, branchId, {
         asOf,
         materializedAt: null,
         status: 'FAILED',
-        lastError: error instanceof Error ? error.message : String(error),
+        lastError: failure.name,
       });
-      throw error;
+      throw failure;
     }
 
     await this.upsertState(tenantId, branchId, {
@@ -1334,6 +1435,67 @@ async function acquireMaterializationLock(
   await tx.$executeRaw`
     SELECT pg_advisory_xact_lock(${lockKey})
   `;
+}
+
+class ReportMaterializationSnapshotConflictError extends Error {
+  constructor() {
+    super('F7 report snapshot changed before acknowledgement.');
+    this.name = 'ReportMaterializationSnapshotConflictError';
+  }
+}
+
+function isReportSnapshotConflict(error: unknown): boolean {
+  if (error instanceof ReportMaterializationSnapshotConflictError) return true;
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2034') return true;
+    if (error.code === 'P2010') {
+      const databaseCode = (error.meta as { code?: unknown } | undefined)?.code;
+      return databaseCode === '40001' || databaseCode === '40P01';
+    }
+  }
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    ((error as { code?: unknown }).code === '40001' ||
+      (error as { code?: unknown }).code === '40P01')
+  );
+}
+
+function nextReportReconciliationAt(now: Date, timeZones: string[]): Date {
+  let nextAt = new Date(now.getTime() + MAX_RECONCILIATION_INTERVAL_MS);
+  for (const timeZone of new Set(timeZones)) {
+    const candidate = nextLocalDateBoundary(now, timeZone);
+    if (candidate < nextAt) nextAt = candidate;
+  }
+  return nextAt;
+}
+
+function nextLocalDateBoundary(now: Date, timeZone: string): Date {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const dateKey = (value: Date) => formatter.format(value);
+  const currentDate = dateKey(now);
+  let low = now.getTime();
+  let high = low + 6 * 60 * 60 * 1000;
+  const maximum = low + 36 * 60 * 60 * 1000;
+
+  while (high <= maximum && dateKey(new Date(high)) === currentDate) {
+    high += 6 * 60 * 60 * 1000;
+  }
+  if (high > maximum)
+    return new Date(now.getTime() + MAX_RECONCILIATION_INTERVAL_MS);
+
+  while (high - low > 1_000) {
+    const middle = Math.floor((low + high) / 2);
+    if (dateKey(new Date(middle)) === currentDate) low = middle;
+    else high = middle;
+  }
+  return new Date(high);
 }
 
 function materializationLockKey(tenantId: string): bigint {

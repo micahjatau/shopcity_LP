@@ -234,6 +234,7 @@ model Tenant {
   fraudFlags                        FraudFlag[]
   pilotOperationsSnapshots          PilotOperationsSnapshot[]
   policyConfigurations              PolicyConfiguration[]
+  reportMaterializationWork         ReportMaterializationWork?
 }
 
 model Branch {
@@ -1008,17 +1009,17 @@ model PilotOperationsSnapshot {
 }
 
 model ScheduledJobRun {
-  id               String   @id @default(uuid())
-  environment      String
-  flow             String
-  idempotencyKey   String
-  status           String
-  startedAt        DateTime @default(now())
-  finishedAt       DateTime?
-  result           Json?
-  failureCategory  String?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String    @id @default(uuid())
+  environment     String
+  flow            String
+  idempotencyKey  String
+  status          String
+  startedAt       DateTime  @default(now())
+  finishedAt      DateTime?
+  result          Json?
+  failureCategory String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   @@unique([environment, flow, idempotencyKey])
   @@index([environment, flow, startedAt])
@@ -1026,11 +1027,33 @@ model ScheduledJobRun {
 }
 
 model ScheduledJobCursor {
-  jobKey          String   @id
-  cursor          String?
-  leaseToken      String?
-  leaseExpiresAt  DateTime?
-  updatedAt       DateTime @updatedAt
+  jobKey         String    @id
+  cursor         String?
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
+model ReportMaterializationWork {
+  tenantId                 String    @id
+  sourceGeneration         BigInt    @default(1)
+  materializedGeneration   BigInt    @default(0)
+  configurationFingerprint String?
+  lastAttemptAt            DateTime?
+  nextAttemptAt            DateTime?
+  consecutiveFailures      Int       @default(0)
+  lastFailureCategory      String?
+  leaseToken               String?
+  leaseExpiresAt           DateTime?
+  nextReconciliationAt     DateTime  @default(now())
+  lastMaterializedAt       DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  tenant                   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([lastAttemptAt, tenantId])
+  @@index([nextReconciliationAt, tenantId])
+  @@index([leaseExpiresAt, tenantId])
 }
 
 model ReportMaterializationState {

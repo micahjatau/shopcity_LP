@@ -1,0 +1,3 @@
+schema: spec-driven
+created: 2026-11-29
+goal: Deliver safe F7 report scheduling optimization only after durable source invalidation, race-safe incremental materialization, date correctness, and starvation-resistant recovery are proven; preserve authoritative full processing and all Release B deployment safeguards.

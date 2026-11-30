@@ -289,6 +289,10 @@ export const envValidationSchema = Joi.object({
     .valid('local', 'test', 'preview', 'staging', 'production')
     .optional(),
   SCHEDULED_JOB_BATCH_SIZE: Joi.number().integer().min(1).max(25).default(10),
+  SCHEDULED_F7_ELIGIBILITY_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
   SCHEDULED_F7_EXECUTION_BUDGET_MS: Joi.number()
     .integer()
     .min(1000)

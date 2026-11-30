@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { PrismaClient } from '@prisma/client';
 import { PrismaService } from '../src/database/prisma.service';
+import { ReportMaterializerService } from '../src/modules/reports/report-materializer.service';
 import { ScheduledJobsService } from '../src/modules/scheduled-jobs/scheduled-jobs.service';
 
 describe('scheduled job persistence (int)', () => {
@@ -64,18 +65,33 @@ describe('scheduled job persistence (int)', () => {
     );
   });
 
-  it('serializes overlapping report sweeps with a durable cursor lease', async () => {
-    await prisma.tenant.create({ data: { name: `scheduler-${randomUUID()}` } });
+  it('serializes overlapping report sweeps with the durable tenant lease', async () => {
+    const tenant = await prisma.tenant.create({
+      data: { name: `scheduler-${randomUUID()}` },
+    });
+    const reportMaterializer = createF7ReportMaterializer(prisma);
+    const fingerprint = reportMaterializer.f7ConfigurationFingerprint();
+    expect(fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(createF7ReportMaterializer().f7ConfigurationFingerprint()).toBe(
+      fingerprint,
+    );
     let rebuildCount = 0;
-    const materializer = {
-      rebuildTenant: jest.fn(async () => {
+    const materializer = createF7MaterializerDouble(
+      reportMaterializer,
+      async () => {
         rebuildCount += 1;
         await new Promise((resolve) => setTimeout(resolve, 50));
-      }),
-    };
+      },
+    );
     const service = new ScheduledJobsService(
       prisma,
-      { get: jest.fn().mockReturnValue('preview') } as unknown as ConfigService,
+      {
+        get: jest.fn((key: string) => {
+          if (key === 'SCHEDULER_ENVIRONMENT') return 'preview';
+          if (key === 'SCHEDULED_F7_ELIGIBILITY_ENABLED') return true;
+          return undefined;
+        }),
+      } as unknown as ConfigService,
       {} as never,
       {} as never,
       {} as never,
@@ -93,21 +109,26 @@ describe('scheduled job persistence (int)', () => {
     expect(second.status).toBe('COMPLETED');
     expect(rebuildCount).toBe(1);
     expect(materializer.rebuildTenant).toHaveBeenCalledTimes(1);
-    const cursor = await prisma.scheduledJobCursor.findUniqueOrThrow({
-      where: { jobKey: 'report-materialization' },
+    const work = await prisma.reportMaterializationWork.findUniqueOrThrow({
+      where: { tenantId: tenant.id },
     });
-    expect(cursor.cursor).toBeTruthy();
-    expect(cursor.leaseToken).toBeNull();
+    expect(work.leaseToken).toBeNull();
+    expect(work.leaseExpiresAt).toBeNull();
+    expect(work.materializedGeneration).toBe(work.sourceGeneration);
+    expect(work.configurationFingerprint).toBe(fingerprint);
   });
 
-  it('records a failed report tenant without advancing its cursor or leaking errors', async () => {
-    const cursorBefore = await prisma.scheduledJobCursor.findUnique({
-      where: { jobKey: 'report-materialization' },
-    });
+  it('records a failed report tenant without acknowledging its generation or leaking errors', async () => {
     const tenant = await prisma.tenant.create({
       data: { name: `materialize-failure-${randomUUID()}` },
     });
+    const workBefore = await prisma.reportMaterializationWork.findUniqueOrThrow(
+      { where: { tenantId: tenant.id } },
+    );
+    const fingerprint =
+      createF7ReportMaterializer().f7ConfigurationFingerprint();
     const materializer = {
+      f7ConfigurationFingerprint: jest.fn(() => fingerprint),
       rebuildTenant: jest
         .fn()
         .mockRejectedValue(new Error('sensitive provider detail')),
@@ -137,16 +158,26 @@ describe('scheduled job persistence (int)', () => {
       flow: 'F7',
       failedTenantId: tenant.id,
       failureCategory: 'Error',
+      retry: 'durable-exponential-backoff-and-expired-lease-recovery',
     });
     expect(JSON.stringify(run.result)).not.toContain(
       'sensitive provider detail',
     );
     expect(materializer.rebuildTenant).toHaveBeenCalledTimes(1);
-    const cursor = await prisma.scheduledJobCursor.findUniqueOrThrow({
-      where: { jobKey: 'report-materialization' },
+    const workAfter = await prisma.reportMaterializationWork.findUniqueOrThrow({
+      where: { tenantId: tenant.id },
     });
-    expect(cursor.cursor).toBe(cursorBefore?.cursor ?? null);
-    expect(cursor.leaseToken).toBeNull();
+    expect(workAfter.sourceGeneration).toBe(workBefore.sourceGeneration);
+    expect(workAfter.materializedGeneration).toBe(
+      workBefore.materializedGeneration,
+    );
+    expect(workAfter.consecutiveFailures).toBe(
+      workBefore.consecutiveFailures + 1,
+    );
+    expect(workAfter.lastFailureCategory).toBe('Error');
+    expect(workAfter.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
+    expect(workAfter.leaseToken).toBeNull();
+    expect(workAfter.leaseExpiresAt).toBeNull();
   });
 
   it('matches strict F9 cutoff across timezone sessions and uses the existing index', async () => {
@@ -585,23 +616,25 @@ describe('scheduled job persistence (int)', () => {
     expect(expireDueCredit).toHaveBeenCalledTimes(1);
   });
 
-  it('reclaims an expired cursor lease and releases it after F7 succeeds', async () => {
-    await prisma.scheduledJobCursor.upsert({
-      where: { jobKey: 'report-materialization' },
-      create: {
-        jobKey: 'report-materialization',
-        cursor: null,
-        leaseToken: 'expired-lease-token',
-        leaseExpiresAt: new Date(Date.now() - 1_000),
-      },
-      update: {
+  it('reclaims an expired durable F7 tenant lease and releases it after materialization', async () => {
+    const tenant = await prisma.tenant.create({
+      data: { name: `expired-f7-lease-${randomUUID()}` },
+    });
+    await prisma.reportMaterializationWork.updateMany({
+      where: { tenantId: { not: tenant.id } },
+      data: { nextAttemptAt: new Date(Date.now() + 60_000) },
+    });
+    await prisma.reportMaterializationWork.update({
+      where: { tenantId: tenant.id },
+      data: {
         leaseToken: 'expired-lease-token',
         leaseExpiresAt: new Date(Date.now() - 1_000),
       },
     });
-    const rebuildTenant = jest
-      .fn<Promise<void>, [string, { materializedAt?: Date; asOf?: Date }]>()
-      .mockResolvedValue(undefined);
+    const reportMaterializer = createF7ReportMaterializer(prisma);
+    const materializer = createF7MaterializerDouble(reportMaterializer);
+    const rebuildTenant = materializer.rebuildTenant;
+    const fingerprint = reportMaterializer.f7ConfigurationFingerprint();
     const service = new ScheduledJobsService(
       prisma,
       { get: jest.fn().mockReturnValue('preview') } as unknown as ConfigService,
@@ -610,18 +643,51 @@ describe('scheduled job persistence (int)', () => {
       {} as never,
       {} as never,
       {} as never,
-      { rebuildTenant } as never,
+      {
+        f7ConfigurationFingerprint: jest.fn(() => fingerprint),
+        rebuildTenant,
+      } as never,
     );
 
     const result = await service.run('F7', `preview:F7:${randomUUID()}`);
-    const cursor = await prisma.scheduledJobCursor.findUniqueOrThrow({
-      where: { jobKey: 'report-materialization' },
+    const work = await prisma.reportMaterializationWork.findUniqueOrThrow({
+      where: { tenantId: tenant.id },
     });
 
     expect(result.status).toBe('COMPLETED');
     expect(rebuildTenant).toHaveBeenCalledTimes(1);
-    expect(cursor.cursor).toBe(rebuildTenant.mock.calls[0]?.[0]);
-    expect(cursor.leaseToken).toBeNull();
-    expect(cursor.leaseExpiresAt).toBeNull();
+    expect(work.leaseToken).toBeNull();
+    expect(work.leaseExpiresAt).toBeNull();
+    expect(work.materializedGeneration).toBe(work.sourceGeneration);
+    expect(work.configurationFingerprint).toBe(fingerprint);
   });
 });
+
+function createF7ReportMaterializer(
+  prisma: PrismaService = {} as PrismaService,
+): ReportMaterializerService {
+  const config = {
+    get: (key: string) =>
+      key === 'SHOPCITY_TIMEZONE' ? 'Africa/Lagos' : undefined,
+  } as unknown as ConfigService;
+  return new ReportMaterializerService(prisma, config);
+}
+
+function createF7MaterializerDouble(
+  reportMaterializer: ReportMaterializerService,
+  beforeRebuild?: () => Promise<void>,
+) {
+  return {
+    f7ConfigurationFingerprint: jest.fn(() =>
+      reportMaterializer.f7ConfigurationFingerprint(),
+    ),
+    rebuildTenant: jest.fn(
+      async (
+        ...args: Parameters<ReportMaterializerService['rebuildTenant']>
+      ) => {
+        await beforeRebuild?.();
+        await reportMaterializer.rebuildTenant(...args);
+      },
+    ),
+  };
+}

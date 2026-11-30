@@ -19,8 +19,8 @@ const PILOT_HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SCHEDULED_CURSOR_LEASE_MS = 7 * 60_000;
 const F7_DEFAULT_EXECUTION_BUDGET_MS = 240_000;
 const F7_MAX_EXECUTION_BUDGET_MS = 240_000;
-const F7_MINIMUM_SAFE_WORK_MS = 35_000; // 30s transaction + 5s finalization reserve
-const F7_FINALIZATION_RESERVE_MS = 5_000;
+const F7_MINIMUM_SAFE_WORK_MS = 35_000; // 30s transaction + 5s scheduler finalization
+const F7_FAILURE_ALERT_THRESHOLD = 8;
 const FLOW_IDS = [
   'F0',
   'F1',
@@ -45,13 +45,6 @@ class ScheduledJobExecutionFailure extends Error {
   constructor(readonly safeResult: Prisma.InputJsonObject) {
     super('Scheduled job execution failed.');
     this.name = 'ScheduledJobExecutionFailure';
-  }
-}
-
-class ScheduledJobDeadlineExceeded extends ScheduledJobExecutionFailure {
-  constructor(safeResult: Prisma.InputJsonObject) {
-    super(safeResult);
-    this.name = 'ScheduledJobDeadlineExceeded';
   }
 }
 
@@ -271,34 +264,206 @@ export class ScheduledJobsService {
     deadlineAt: number,
     executionBudgetMs: number,
   ): Promise<ScheduledFlowResult> {
-    const deadlineSkipped = (cursor: string | null) => ({
-      flow,
-      counters: {
-        skipped: true,
-        reason: 'execution-deadline',
-        cursor,
-        executionBudgetMs,
-        elapsedMs: this.elapsedF7Ms(requestStartedAt),
-      },
-    });
-    if (this.remainingF7BudgetMs(deadlineAt) < F7_MINIMUM_SAFE_WORK_MS)
-      return deadlineSkipped(null);
-
-    const cursor = await this.acquireCursor('report-materialization');
-    if (!cursor)
+    if (this.remainingF7BudgetMs(deadlineAt) < F7_MINIMUM_SAFE_WORK_MS) {
       return {
         flow,
         counters: {
           skipped: true,
-          reason: 'lease-held',
+          reason: 'execution-deadline',
           executionBudgetMs,
           elapsedMs: this.elapsedF7Ms(requestStartedAt),
         },
       };
-    try {
-      if (this.remainingF7BudgetMs(deadlineAt) < F7_MINIMUM_SAFE_WORK_MS)
-        return deadlineSkipped(cursor.cursor);
+    }
 
+    const eligibilityEnabled = this.f7EligibilityEnabled();
+    const configurationFingerprint =
+      this.reportMaterializer.f7ConfigurationFingerprint();
+    if (eligibilityEnabled) {
+      let eligible: boolean | undefined;
+      try {
+        const [result] = await this.prisma.$queryRaw<
+          Array<{ eligible: boolean }>
+        >`
+          SELECT shopcity_scheduler.f7_has_eligible_work(
+            ${now}::timestamptz,
+            ${configurationFingerprint}
+          ) AS eligible
+        `;
+        if (typeof result?.eligible !== 'boolean') {
+          throw new Error('F7 eligibility result is unavailable.');
+        }
+        eligible = result.eligible;
+      } catch (error) {
+        this.logger.warn(
+          `F7 eligibility precheck failed (${safeErrorName(error)}); running the unconditional full-processing fallback.`,
+        );
+        return this.materializeTenantUnconditionally(
+          flow,
+          now,
+          requestStartedAt,
+          deadlineAt,
+          executionBudgetMs,
+        );
+      }
+
+      if (eligible === false) {
+        return {
+          flow,
+          counters: {
+            skipped: true,
+            reason: 'no-eligible-work',
+            executionBudgetMs,
+            elapsedMs: this.elapsedF7Ms(requestStartedAt),
+          },
+        };
+      }
+    }
+
+    const leaseToken = randomUUID();
+    let work:
+      | { tenantId: string; leaseToken: string; sourceGeneration: bigint }
+      | undefined;
+    try {
+      [work] = await this.prisma.$queryRaw<
+        Array<{
+          tenantId: string;
+          leaseToken: string;
+          sourceGeneration: bigint;
+        }>
+      >`
+        SELECT "tenantId", "leaseToken", "sourceGeneration"
+        FROM shopcity_scheduler.claim_f7_work(
+          ${now}::timestamptz,
+          ${configurationFingerprint},
+          ${leaseToken},
+          ${Math.ceil(SCHEDULED_CURSOR_LEASE_MS / 1000)}::integer
+        )
+      `;
+    } catch (error) {
+      this.logger.warn(
+        `F7 durable claim failed (${safeErrorName(error)}); running the unconditional full-processing fallback.`,
+      );
+      return this.materializeTenantUnconditionally(
+        flow,
+        now,
+        requestStartedAt,
+        deadlineAt,
+        executionBudgetMs,
+      );
+    }
+    if (!work) {
+      if (!eligibilityEnabled) {
+        return this.materializeTenantUnconditionally(
+          flow,
+          now,
+          requestStartedAt,
+          deadlineAt,
+          executionBudgetMs,
+        );
+      }
+      return {
+        flow,
+        counters: {
+          skipped: true,
+          reason: 'claim-race-or-retry-backoff',
+          executionBudgetMs,
+          elapsedMs: this.elapsedF7Ms(requestStartedAt),
+        },
+      };
+    }
+
+    try {
+      await this.reportMaterializer.rebuildTenant(work.tenantId, {
+        materializedAt: now,
+        asOf: now,
+        f7LeaseToken: leaseToken,
+        f7ConfigurationFingerprint: configurationFingerprint,
+      });
+    } catch (error) {
+      try {
+        const [retryState] = await this.prisma.$queryRaw<
+          Array<{
+            recorded: boolean;
+            retry_count: number;
+            next_attempt_at: Date | null;
+          }>
+        >`
+          SELECT * FROM shopcity_scheduler.fail_f7_work(
+            ${work.tenantId},
+            ${leaseToken},
+            ${new Date()},
+            ${safeErrorName(error)}
+          )
+        `;
+        if (!retryState?.recorded) {
+          this.logger.warn(
+            `F7 failure retry state was not recorded for the claimed tenant (${safeErrorName(error)}).`,
+          );
+        } else if (retryState.retry_count >= F7_FAILURE_ALERT_THRESHOLD) {
+          this.logger.error(
+            `F7 report retry threshold reached: tenantId=${work.tenantId}, failures=${retryState.retry_count}, nextAttemptAt=${retryState.next_attempt_at?.toISOString() ?? 'unknown'}, action=investigate-report-materialization-and-source-trigger-health`,
+          );
+        }
+      } catch (recordError) {
+        this.logger.error(
+          `F7 durable retry update failed (${safeErrorName(recordError)}); lease expiry remains the recovery path.`,
+        );
+      }
+      throw new ScheduledJobExecutionFailure({
+        flow,
+        failedTenantId: work.tenantId,
+        failureCategory: safeErrorName(error),
+        retry: 'durable-exponential-backoff-and-expired-lease-recovery',
+      });
+    }
+
+    return {
+      flow,
+      counters: {
+        tenantCount: 1,
+        tenantId: work.tenantId,
+        executionBudgetMs,
+        elapsedMs: this.elapsedF7Ms(requestStartedAt),
+      },
+    };
+  }
+
+  private async materializeTenantUnconditionally(
+    flow: ScheduledFlowId,
+    now: Date,
+    requestStartedAt: number,
+    deadlineAt: number,
+    executionBudgetMs: number,
+  ): Promise<ScheduledFlowResult> {
+    if (this.remainingF7BudgetMs(deadlineAt) < F7_MINIMUM_SAFE_WORK_MS) {
+      return {
+        flow,
+        counters: {
+          skipped: true,
+          reason: 'execution-deadline',
+          fallback: 'unconditional-full-processing',
+          executionBudgetMs,
+          elapsedMs: this.elapsedF7Ms(requestStartedAt),
+        },
+      };
+    }
+
+    const cursor = await this.acquireCursor('report-materialization-fallback');
+    if (!cursor) {
+      return {
+        flow,
+        counters: {
+          skipped: true,
+          reason: 'fallback-lease-held',
+          fallback: 'unconditional-full-processing',
+          executionBudgetMs,
+          elapsedMs: this.elapsedF7Ms(requestStartedAt),
+        },
+      };
+    }
+
+    try {
       const rows = await this.prisma.tenant.findMany({
         ...(cursor.cursor ? { where: { id: { gt: cursor.cursor } } } : {}),
         orderBy: { id: 'asc' },
@@ -316,18 +481,18 @@ export class ScheduledJobsService {
               })
             )[0]
           : undefined);
-      if (!tenant)
+      if (!tenant) {
         return {
           flow,
           counters: {
             tenantCount: 0,
             cursor: cursor.cursor,
+            fallback: 'unconditional-full-processing',
             executionBudgetMs,
             elapsedMs: this.elapsedF7Ms(requestStartedAt),
           },
         };
-      if (this.remainingF7BudgetMs(deadlineAt) < F7_MINIMUM_SAFE_WORK_MS)
-        return deadlineSkipped(cursor.cursor);
+      }
 
       try {
         await this.reportMaterializer.rebuildTenant(tenant.id, {
@@ -335,34 +500,45 @@ export class ScheduledJobsService {
           asOf: now,
         });
       } catch (error) {
+        try {
+          await this.prisma.scheduledJobCursor.updateMany({
+            where: {
+              jobKey: 'report-materialization-fallback',
+              leaseToken: cursor.token,
+            },
+            data: { cursor: tenant.id },
+          });
+        } catch (cursorError) {
+          this.logger.warn(
+            `F7 fallback cursor could not advance after a failed tenant (${safeErrorName(cursorError)}).`,
+          );
+        }
         throw new ScheduledJobExecutionFailure({
           flow,
           failedTenantId: tenant.id,
           failureCategory: safeErrorName(error),
-        });
-      }
-      if (this.remainingF7BudgetMs(deadlineAt) <= F7_FINALIZATION_RESERVE_MS) {
-        throw new ScheduledJobDeadlineExceeded({
-          flow,
-          failedTenantId: tenant.id,
-          failureCategory: 'ExecutionDeadlineExceeded',
+          fallback: 'unconditional-full-processing',
         });
       }
       await this.prisma.scheduledJobCursor.updateMany({
-        where: { jobKey: 'report-materialization', leaseToken: cursor.token },
+        where: {
+          jobKey: 'report-materialization-fallback',
+          leaseToken: cursor.token,
+        },
         data: { cursor: tenant.id },
       });
       return {
         flow,
         counters: {
           tenantCount: 1,
-          cursor: tenant.id,
+          tenantId: tenant.id,
+          fallback: 'unconditional-full-processing',
           executionBudgetMs,
           elapsedMs: this.elapsedF7Ms(requestStartedAt),
         },
       };
     } finally {
-      await this.releaseCursor('report-materialization', cursor.token);
+      await this.releaseCursor('report-materialization-fallback', cursor.token);
     }
   }
 
@@ -478,6 +654,13 @@ export class ScheduledJobsService {
   private positiveConfig(key: string, fallback: number): number {
     const value = Number(this.config.get(key, fallback));
     return Number.isInteger(value) && value > 0 ? value : fallback;
+  }
+
+  private f7EligibilityEnabled(): boolean {
+    return (
+      this.config.get<boolean>('SCHEDULED_F7_ELIGIBILITY_ENABLED', false) ===
+      true
+    );
   }
 
   private f7ExecutionBudgetMs(): number {
