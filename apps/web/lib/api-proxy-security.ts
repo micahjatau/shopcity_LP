@@ -1,6 +1,7 @@
 export const SHOPCITY_BFF_TOKEN_HEADER = 'x-shopcity-bff-token';
 export const SHOPCITY_DEPLOYMENT_ENV_HEADER =
   'x-shopcity-deployment-environment';
+export const VERCEL_PROTECTION_BYPASS_HEADER = 'x-vercel-protection-bypass';
 
 export type ShopcityDeploymentEnvironment =
   'local' | 'test' | 'ci' | 'preview' | 'staging' | 'production';
@@ -106,6 +107,52 @@ export function resolveShopcityBackendBaseUrl(
   } catch {
     return null;
   }
+}
+
+export function resolveShopcityVercelProtectionHeaders(
+  backendOrigin: string,
+  env: Environment = process.env,
+): Record<string, string> | null {
+  const deploymentEnvironment = resolveShopcityDeploymentEnvironment(env);
+  if (!deploymentEnvironment) return null;
+
+  const token = env.SHOPCITY_API_PROTECTION_BYPASS_TOKEN?.trim();
+  const trustedOrigin = env.SHOPCITY_API_TRUSTED_ORIGIN?.trim();
+  const isVercelPreview = env.VERCEL_ENV?.trim().toLowerCase() === 'preview';
+
+  if (!isVercelPreview) {
+    return token || trustedOrigin ? null : {};
+  }
+
+  if (
+    !['preview', 'staging'].includes(deploymentEnvironment) ||
+    !token ||
+    /[\u0000-\u001f\u007f]/.test(token) ||
+    token === env.SHOPCITY_BFF_SHARED_SECRET?.trim() ||
+    token === env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim()
+  ) {
+    return null;
+  }
+
+  const parsedTrustedOrigin = parseCanonicalHttpsOrigin(trustedOrigin);
+  if (!parsedTrustedOrigin || parsedTrustedOrigin !== backendOrigin)
+    return null;
+
+  return { [VERCEL_PROTECTION_BYPASS_HEADER]: token };
+}
+
+export function hasReservedVercelProtectionQuery(search: string): boolean {
+  const params = new URLSearchParams(search);
+  for (const name of params.keys()) {
+    const normalized = name.toLowerCase();
+    if (
+      normalized === VERCEL_PROTECTION_BYPASS_HEADER ||
+      normalized === 'x-vercel-set-bypass-cookie'
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isTrustedShopcityBrowserOrigin(
@@ -220,6 +267,27 @@ function parseCanonicalOrigin(value: string): string | null {
           parsed.protocol === 'http:' &&
           (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
         ))
+    ) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function parseCanonicalHttpsOrigin(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.origin !== value ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== '/' ||
+      parsed.search ||
+      parsed.hash
     ) {
       return null;
     }

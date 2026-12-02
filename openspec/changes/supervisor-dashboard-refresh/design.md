@@ -22,7 +22,7 @@ The Supervisor overview already reads a branch-scoped executive snapshot and has
 2. Preserve the existing atomic audit/idempotency/outbox transaction. The refresh service returns whether this request created a new refresh intent. After a new intent is committed, the controller invokes `ReportMaterializerService.materializeBranch` for the branch from the authenticated session. A replay that already has a completed idempotency response does not repeat materialization.
 3. Return from the existing request only after the branch materialization succeeds; retain its current HTTP response contract. If materialization fails, the request fails and the durable outbox intent remains available for normal recovery; a later click can submit a new idempotency key.
 4. After a successful refresh response, the page re-fetches the snapshot and approvals. While the request is in progress, disable the button and show its refreshing state. On error, show a non-success message and do not claim that values were refreshed.
-5. Keep the existing five-minute external cron and daily Vercel Cron fallback as independent safety nets.
+5. Historical assumption only: this design expected a five-minute external cron and daily Vercel Cron fallback. Release B supersedes that scheduler assumption; current external schedule state is unverified and must be owner-inventoried.
 
 ## Risks / Trade-offs
 

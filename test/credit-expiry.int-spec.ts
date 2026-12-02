@@ -18,12 +18,13 @@ import { createAttestedDeviceData } from './support/device-attestation';
 describe('credit expiry service (int)', () => {
   let pgContainer: Awaited<ReturnType<PostgreSqlContainer['start']>>;
   let prisma: PrismaClient;
+  let databaseUrl: string;
   let fixture: Awaited<ReturnType<typeof createBaseFixture>>;
   let service: CreditExpiryService;
 
   beforeAll(async () => {
     pgContainer = await new PostgreSqlContainer('postgres:16-alpine').start();
-    const databaseUrl = pgContainer.getConnectionUri();
+    databaseUrl = pgContainer.getConnectionUri();
 
     execSync('npx prisma migrate deploy', {
       stdio: 'inherit',
@@ -53,22 +54,26 @@ describe('credit expiry service (int)', () => {
       'FULL-EXPIRY',
     );
 
+    const missedRunRecoveryAt = new Date('2027-08-03T10:00:00.000Z');
+    const [eligibleBefore] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f1_has_eligible_work(${missedRunRecoveryAt}) AS eligible`;
+    expect(eligibleBefore.eligible).toBe(true);
+
     await expect(
-      service.expireDueCredit({
-        now: new Date('2027-08-01T10:00:00.000Z'),
-        batchSize: 10,
-      }),
+      service.expireDueCredit({ now: missedRunRecoveryAt, batchSize: 10 }),
     ).resolves.toEqual({
       examined: 1,
       expiredLots: 1,
       expiredAmountKobo: 20_000n,
     });
 
+    const [eligibleAfter] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f1_has_eligible_work(${missedRunRecoveryAt}) AS eligible`;
+    expect(eligibleAfter.eligible).toBe(false);
     await expect(
-      service.expireDueCredit({
-        now: new Date('2027-08-01T10:00:00.000Z'),
-        batchSize: 10,
-      }),
+      service.expireDueCredit({ now: missedRunRecoveryAt, batchSize: 10 }),
     ).resolves.toEqual({ examined: 0, expiredLots: 0, expiredAmountKobo: 0n });
 
     const refreshedLot = await prisma.creditLot.findUniqueOrThrow({
@@ -180,6 +185,108 @@ describe('credit expiry service (int)', () => {
       where: { tenantId: fixture.tenantId, creditLotId: lot.id },
     });
     expect(expiryRows).toHaveLength(1);
+  }, 120000);
+
+  it('keeps advisory and Nest expiry boundaries UTC-invariant across timezones and DST', async () => {
+    const timezones = [
+      'UTC',
+      'Africa/Lagos',
+      'Europe/Berlin',
+      'Pacific/Auckland',
+      'America/New_York',
+    ];
+    const instants = [
+      new Date('2026-03-29T01:00:00.000Z'),
+      new Date('2026-11-01T06:00:00.000Z'),
+    ];
+
+    for (const timezone of timezones) {
+      const timezoneUrl = new URL(databaseUrl);
+      timezoneUrl.searchParams.set('options', `-c TimeZone=${timezone}`);
+      const timezonePrisma = new PrismaClient({
+        datasources: { db: { url: timezoneUrl.toString() } },
+      });
+      await timezonePrisma.$connect();
+      const timezoneService = new CreditExpiryService(
+        timezonePrisma as never,
+        new AuditService(timezonePrisma as never),
+        new SystemActorService(),
+      );
+
+      try {
+        const [session] = await timezonePrisma.$queryRaw<
+          Array<{ timezone: string }>
+        >`SELECT current_setting('TimeZone') AS timezone`;
+        expect(session.timezone).toBe(timezone);
+
+        const plan = await timezonePrisma.$transaction(async (tx) => {
+          await tx.$executeRawUnsafe('SET LOCAL enable_seqscan = off');
+          return tx.$queryRaw<Array<{ 'QUERY PLAN': string }>>`
+            EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+            SELECT "id"
+            FROM "CreditLot"
+            WHERE "remainingAmountKobo" > 0
+              AND "expiresAt" <= (${instants[0]}::timestamptz AT TIME ZONE 'UTC')
+            ORDER BY "expiresAt", "earnedAt", "id"
+            LIMIT 1
+          `;
+        });
+        const planText = plan.map((row) => row['QUERY PLAN']).join('\n');
+        expect(planText).toContain('CreditLot_scheduler_expiry_due_idx');
+        if (timezone === 'UTC') {
+          console.info(
+            `F1 synthetic index plan: ${planText.replace(/\n/g, ' | ')}`,
+          );
+        }
+
+        for (const asOf of instants) {
+          const suffix = `${timezone.replace(/[^A-Za-z]/g, '')}-${asOf.getUTCMonth()}`;
+          const earnedAt = new Date(asOf);
+          earnedAt.setUTCFullYear(earnedAt.getUTCFullYear() - 1);
+          const boundaryLot = await createEarnCreditLot(
+            prisma,
+            fixture,
+            2_000n,
+            `${suffix}-exact`,
+            asOf,
+            earnedAt,
+          );
+          const beforeInstant = new Date(asOf.getTime() - 1);
+          const afterInstant = new Date(asOf.getTime() + 1);
+
+          const [eligibleBefore] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f1_has_eligible_work(${beforeInstant}) AS eligible`;
+          expect(eligibleBefore.eligible).toBe(false);
+          const [eligibleAtBoundary] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f1_has_eligible_work(${asOf}) AS eligible`;
+          expect(eligibleAtBoundary.eligible).toBe(true);
+
+          await expect(
+            timezoneService.expireDueCredit({ now: asOf, batchSize: 100 }),
+          ).resolves.toEqual({
+            examined: 1,
+            expiredLots: 1,
+            expiredAmountKobo: 2_000n,
+          });
+
+          const [eligibleAfter] = await timezonePrisma.$queryRaw<
+            Array<{ eligible: boolean }>
+          >`SELECT shopcity_scheduler.f1_has_eligible_work(${afterInstant}) AS eligible`;
+          expect(eligibleAfter.eligible).toBe(false);
+
+          const expiredLot = await prisma.creditLot.findUniqueOrThrow({
+            where: {
+              tenantId_id: { tenantId: fixture.tenantId, id: boundaryLot.id },
+            },
+          });
+          expect(expiredLot.remainingAmountKobo).toBe(0n);
+        }
+      } finally {
+        await timezonePrisma.$disconnect();
+      }
+    }
   }, 120000);
 });
 

@@ -234,6 +234,7 @@ model Tenant {
   fraudFlags                        FraudFlag[]
   pilotOperationsSnapshots          PilotOperationsSnapshot[]
   policyConfigurations              PolicyConfiguration[]
+  reportMaterializationWork         ReportMaterializationWork?
 }
 
 model Branch {
@@ -642,6 +643,9 @@ model LoyaltyLedgerEntry {
   @@index([createdByTenantId, createdBy])
 }
 
+// SQL-managed partial scheduler index `CreditLot_scheduler_expiry_due_idx`
+// supports F1 expiry ordering and F2 reminder-day scans; Prisma 6.19.3 cannot
+// represent its predicate/INCLUDE columns in the schema model.
 model CreditLot {
   id                    String                 @id @default(uuid())
   tenantId              String
@@ -845,6 +849,7 @@ model OutboxEvent {
   tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   smsMessage           SmsMessage?
   creditExpiryReminder CreditExpiryReminder?
+  // Custom partial eligibility indexes are maintained by the SQL migration because pinned Prisma 6.19.3 cannot represent partial indexes.
 
   @@unique([tenantId, id])
   @@index([tenantId, status, nextAttemptAt])
@@ -1001,6 +1006,54 @@ model PilotOperationsSnapshot {
 
   @@unique([tenantId, bucketStart])
   @@index([capturedAt])
+}
+
+model ScheduledJobRun {
+  id              String    @id @default(uuid())
+  environment     String
+  flow            String
+  idempotencyKey  String
+  status          String
+  startedAt       DateTime  @default(now())
+  finishedAt      DateTime?
+  result          Json?
+  failureCategory String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([environment, flow, idempotencyKey])
+  @@index([environment, flow, startedAt])
+  @@index([status, startedAt])
+}
+
+model ScheduledJobCursor {
+  jobKey         String    @id
+  cursor         String?
+  leaseToken     String?
+  leaseExpiresAt DateTime?
+  updatedAt      DateTime  @updatedAt
+}
+
+model ReportMaterializationWork {
+  tenantId                 String    @id
+  sourceGeneration         BigInt    @default(1)
+  materializedGeneration   BigInt    @default(0)
+  configurationFingerprint String?
+  lastAttemptAt            DateTime?
+  nextAttemptAt            DateTime?
+  consecutiveFailures      Int       @default(0)
+  lastFailureCategory      String?
+  leaseToken               String?
+  leaseExpiresAt           DateTime?
+  nextReconciliationAt     DateTime  @default(now())
+  lastMaterializedAt       DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+  tenant                   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([lastAttemptAt, tenantId])
+  @@index([nextReconciliationAt, tenantId])
+  @@index([leaseExpiresAt, tenantId])
 }
 
 model ReportMaterializationState {

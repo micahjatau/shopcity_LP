@@ -1,8 +1,139 @@
 import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../database/prisma.service';
 import { ReportMaterializerService } from './report-materializer.service';
 
 describe('ReportMaterializerService', () => {
+  it('fingerprints the reporting timezone deterministically for F7 eligibility', () => {
+    const fingerprintFor = (timeZone: string) =>
+      new ReportMaterializerService(
+        {} as PrismaService,
+        new ConfigService({ SHOPCITY_TIMEZONE: timeZone } as never),
+      ).f7ConfigurationFingerprint();
+
+    const lagosFingerprint = fingerprintFor('Africa/Lagos');
+    expect(lagosFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(fingerprintFor('Africa/Lagos')).toBe(lagosFingerprint);
+    expect(fingerprintFor('America/New_York')).not.toBe(lagosFingerprint);
+  });
+
+  it('bounds a tenant rebuild database transaction to 30 seconds', async () => {
+    const tx = reportTxStub();
+    const stateUpsert = jest.fn().mockResolvedValue(undefined);
+    const prisma = prismaStub(tx, stateUpsert);
+    const service = new ReportMaterializerService(prisma, configService());
+
+    await service.rebuildTenant('tenant-1', {
+      materializedAt: new Date('2026-08-10T12:00:00.000Z'),
+      asOf: new Date('2026-08-10T12:00:00.000Z'),
+    });
+
+    const transactionMock = Reflect.get(prisma, '$transaction') as jest.Mock<
+      unknown,
+      unknown[]
+    >;
+    expect(transactionMock).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+      maxWait: 10_000,
+      timeout: 30_000,
+    });
+  });
+
+  it('stores only a safe error class in report failure state', async () => {
+    const tx = reportTxStub();
+    const stateUpsert = jest
+      .fn<Promise<void>, [Prisma.ReportMaterializationStateUpsertArgs]>()
+      .mockResolvedValue(undefined);
+    const secretLikeError = new Error('sensitive connection header');
+    const prisma = prismaStub(tx, stateUpsert);
+    jest.spyOn(prisma, '$transaction').mockRejectedValue(secretLikeError);
+    const service = new ReportMaterializerService(prisma, configService());
+
+    await expect(
+      service.rebuildTenant('tenant-1', {
+        materializedAt: new Date('2026-08-10T12:00:00.000Z'),
+        asOf: new Date('2026-08-10T12:00:00.000Z'),
+      }),
+    ).rejects.toBe(secretLikeError);
+
+    expect(stateUpsert).toHaveBeenCalledTimes(2);
+    const failedStateUpdate = stateUpsert.mock.calls[1]?.[0].update;
+    expect(failedStateUpdate?.status).toBe('FAILED');
+    expect(failedStateUpdate?.lastError).toBe('Error');
+    expect(JSON.stringify(stateUpsert.mock.calls[1])).not.toContain(
+      'sensitive connection header',
+    );
+  });
+
+  it('acknowledges the captured generation atomically with outputs and schedules local-midnight reconciliation', async () => {
+    const tx = reportTxStub();
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ sourceGeneration: 5n }])
+      .mockResolvedValueOnce([{ acknowledged: true }]);
+    const service = new ReportMaterializerService(
+      prismaStub(tx, jest.fn().mockResolvedValue(undefined)),
+      configService(),
+    );
+    const at = new Date('2026-08-10T12:00:00.000Z');
+    const fingerprint = service.f7ConfigurationFingerprint();
+
+    await service.rebuildTenant('tenant-1', {
+      materializedAt: at,
+      asOf: at,
+      f7LeaseToken: 'lease-1',
+      f7ConfigurationFingerprint: fingerprint,
+    });
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.$queryRaw.mock.calls[0]?.[0].join(' ')).toContain(
+      'capture_f7_generation',
+    );
+    const acknowledgementCall = tx.$queryRaw.mock.calls[1];
+    expect(acknowledgementCall?.[0].join(' ')).toContain('acknowledge_f7_work');
+    expect(acknowledgementCall?.[3]).toBe(5n);
+    expect(acknowledgementCall?.[4]).toBe(fingerprint);
+    expect((acknowledgementCall?.[6] as Date).toISOString()).toMatch(
+      /^2026-08-10T23:00:00\./,
+    );
+    expect(tx.reportDailyFinancialSummary.createMany).toHaveBeenCalled();
+  });
+
+  it('schedules reconciliation at the next New York midnight across the spring DST transition', async () => {
+    const tx = reportTxStub() as ReportTxStub & {
+      branch: { findMany: jest.Mock };
+    };
+    tx.branch = {
+      findMany: jest
+        .fn()
+        .mockResolvedValue([{ id: 'branch-1', timezone: 'America/New_York' }]),
+    };
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ sourceGeneration: 5n }])
+      .mockResolvedValueOnce([{ acknowledged: true }]);
+    const prisma = prismaStub(tx, jest.fn().mockResolvedValue(undefined));
+    const service = new ReportMaterializerService(
+      prisma,
+      new ConfigService({ SHOPCITY_TIMEZONE: 'America/New_York' } as never),
+    );
+    const at = new Date('2026-03-08T06:30:00.000Z');
+
+    await service.rebuildTenant('tenant-1', {
+      materializedAt: at,
+      asOf: at,
+      f7LeaseToken: 'lease-dst',
+      f7ConfigurationFingerprint: service.f7ConfigurationFingerprint(),
+    });
+
+    const acknowledgementCall = tx.$queryRaw.mock.calls[1];
+    const nextReconciliationAt = acknowledgementCall?.[6] as Date;
+    expect(
+      Math.abs(
+        nextReconciliationAt.getTime() -
+          new Date('2026-03-09T04:00:00.000Z').getTime(),
+      ),
+    ).toBeLessThan(1_000);
+  });
+
   it('uses the same tenant-wide advisory lock for tenant and branch materialization', async () => {
     const tx = reportTxStub();
     const stateUpsert = jest.fn().mockResolvedValue(undefined);
@@ -621,6 +752,9 @@ function reportTxStub(): ReportTxStub {
       upsert: jest.fn().mockResolvedValue(undefined),
     },
     $executeRaw: jest.fn().mockResolvedValue(undefined),
+    $queryRaw: jest
+      .fn<Promise<unknown>, [TemplateStringsArray, ...unknown[]]>()
+      .mockResolvedValue([]),
   };
 }
 
@@ -664,4 +798,5 @@ type ReportTxStub = {
     upsert: jest.Mock;
   };
   $executeRaw: jest.Mock;
+  $queryRaw: jest.Mock<Promise<unknown>, [TemplateStringsArray, ...unknown[]]>;
 };

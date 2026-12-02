@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { ConfigService } from '@nestjs/config';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { AuditService } from '../src/modules/audit/audit.service';
 import { LoyaltyService } from '../src/modules/loyalty/loyalty.service';
@@ -80,6 +80,374 @@ describe('report materialization (int)', () => {
     await pgContainer?.stop();
   }, 120000);
 
+  it('tracks durable source generations and skips F7 only after an atomic tenant rebuild', async () => {
+    const configurationFingerprint =
+      reportMaterializer.f7ConfigurationFingerprint();
+    const initialWork =
+      await prisma.reportMaterializationWork.findUniqueOrThrow({
+        where: { tenantId: tenant.id },
+      });
+    expect(initialWork.sourceGeneration).toBeGreaterThan(
+      initialWork.materializedGeneration,
+    );
+
+    const [eligibleBefore] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`
+      SELECT shopcity_scheduler.f7_has_eligible_work(
+        ${new Date()}::timestamptz,
+        ${configurationFingerprint}
+      ) AS eligible
+    `;
+    expect(eligibleBefore?.eligible).toBe(true);
+
+    const leaseToken = randomUUID();
+    const [claim] = await prisma.$queryRaw<
+      Array<{ tenantId: string; leaseToken: string; sourceGeneration: bigint }>
+    >`
+      SELECT "tenantId", "leaseToken", "sourceGeneration"
+      FROM shopcity_scheduler.claim_f7_work(
+        ${new Date()}::timestamptz,
+        ${configurationFingerprint},
+        ${leaseToken},
+        420
+      )
+    `;
+    expect(claim?.tenantId).toBe(tenant.id);
+
+    const now = new Date();
+    await reportMaterializer.rebuildTenant(tenant.id, {
+      asOf: now,
+      materializedAt: now,
+      f7LeaseToken: leaseToken,
+      f7ConfigurationFingerprint: configurationFingerprint,
+    });
+
+    const completeWork =
+      await prisma.reportMaterializationWork.findUniqueOrThrow({
+        where: { tenantId: tenant.id },
+      });
+    expect(completeWork.sourceGeneration).toBe(
+      completeWork.materializedGeneration,
+    );
+    expect(completeWork.configurationFingerprint).toBe(
+      configurationFingerprint,
+    );
+    expect(completeWork.leaseToken).toBeNull();
+
+    const [eligibleAfter] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`
+      SELECT shopcity_scheduler.f7_has_eligible_work(
+        ${new Date()}::timestamptz,
+        ${configurationFingerprint}
+      ) AS eligible
+    `;
+    expect(eligibleAfter?.eligible).toBe(false);
+
+    await prisma.branch.update({
+      where: { id: branch.id },
+      data: { timezone: 'Europe/London' },
+    });
+    const invalidatedWork =
+      await prisma.reportMaterializationWork.findUniqueOrThrow({
+        where: { tenantId: tenant.id },
+      });
+    expect(invalidatedWork.sourceGeneration).toBeGreaterThan(
+      invalidatedWork.materializedGeneration,
+    );
+  });
+
+  it('stores lease and attempt timestamps as UTC-naive across a non-UTC database session', async () => {
+    const timezoneTenantId = randomUUID();
+    await prisma.tenant.create({
+      data: { id: timezoneTenantId, name: 'F7 Timezone Tenant' },
+    });
+    const configurationFingerprint =
+      reportMaterializer.f7ConfigurationFingerprint();
+    const claimedAt = new Date(Date.now() + 1_000);
+    const leaseToken = randomUUID();
+    const claims = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'America/New_York'`;
+      return tx.$queryRaw<
+        Array<{
+          tenantId: string;
+          leaseToken: string;
+          sourceGeneration: bigint;
+        }>
+      >`
+        SELECT "tenantId", "leaseToken", "sourceGeneration"
+        FROM shopcity_scheduler.claim_f7_work(
+          ${claimedAt}::timestamptz,
+          ${configurationFingerprint},
+          ${leaseToken},
+          420
+        )
+      `;
+    });
+    expect(claims[0]?.tenantId).toBe(timezoneTenantId);
+
+    const claimedWork =
+      await prisma.reportMaterializationWork.findUniqueOrThrow({
+        where: { tenantId: timezoneTenantId },
+      });
+    expect(claimedWork.lastAttemptAt?.toISOString()).toBe(
+      claimedAt.toISOString(),
+    );
+    expect(claimedWork.leaseExpiresAt?.toISOString()).toBe(
+      new Date(claimedAt.getTime() + 420_000).toISOString(),
+    );
+
+    const now = new Date();
+    await reportMaterializer.rebuildTenant(timezoneTenantId, {
+      asOf: now,
+      materializedAt: now,
+      f7LeaseToken: leaseToken,
+      f7ConfigurationFingerprint: configurationFingerprint,
+    });
+
+    const timezoneBranch = await prisma.branch.create({
+      data: {
+        id: randomUUID(),
+        tenantId: timezoneTenantId,
+        name: 'F7 Timezone Branch',
+        timezone: 'Africa/Lagos',
+      },
+    });
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'America/New_York'`;
+      await tx.branch.update({
+        where: { id: timezoneBranch.id },
+        data: { timezone: 'Europe/London' },
+      });
+    });
+    const sourceInvalidationWork =
+      await prisma.reportMaterializationWork.findUniqueOrThrow({
+        where: { tenantId: timezoneTenantId },
+      });
+    expect(sourceInvalidationWork.sourceGeneration).toBeGreaterThan(
+      sourceInvalidationWork.materializedGeneration,
+    );
+    expect(
+      Math.abs(sourceInvalidationWork.updatedAt.getTime() - Date.now()),
+    ).toBeLessThan(5_000);
+
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const cleanupToken = randomUUID();
+      const [nextWork] = await prisma.$queryRaw<
+        Array<{
+          tenantId: string;
+          leaseToken: string;
+          sourceGeneration: bigint;
+        }>
+      >`
+        SELECT "tenantId", "leaseToken", "sourceGeneration"
+        FROM shopcity_scheduler.claim_f7_work(
+          ${new Date()}::timestamptz,
+          ${configurationFingerprint},
+          ${cleanupToken},
+          420
+        )
+      `;
+      if (!nextWork) break;
+      const refreshedAt = new Date();
+      await reportMaterializer.rebuildTenant(nextWork.tenantId, {
+        asOf: refreshedAt,
+        materializedAt: refreshedAt,
+        f7LeaseToken: cleanupToken,
+        f7ConfigurationFingerprint: configurationFingerprint,
+      });
+    }
+    const [allCurrent] = await prisma.$queryRaw<Array<{ eligible: boolean }>>`
+      SELECT shopcity_scheduler.f7_has_eligible_work(
+        ${new Date()}::timestamptz, ${configurationFingerprint}
+      ) AS eligible
+    `;
+    expect(allCurrent?.eligible).toBe(false);
+  });
+
+  it('rejects a stale generation CAS when source DML commits during a Repeatable Read rebuild', async () => {
+    const configurationFingerprint =
+      reportMaterializer.f7ConfigurationFingerprint();
+    await prisma.branch.update({
+      where: { id: branch.id },
+      data: { timezone: 'Africa/Accra' },
+    });
+    const leaseToken = randomUUID();
+    const [claim] = await prisma.$queryRaw<
+      Array<{ tenantId: string; leaseToken: string; sourceGeneration: bigint }>
+    >`
+      SELECT "tenantId", "leaseToken", "sourceGeneration"
+      FROM shopcity_scheduler.claim_f7_work(
+        ${new Date()}::timestamptz,
+        ${configurationFingerprint},
+        ${leaseToken},
+        420
+      )
+    `;
+    expect(claim?.tenantId).toBe(tenant.id);
+
+    let rejected = false;
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          const [captured] = await tx.$queryRaw<
+            Array<{ sourceGeneration: bigint }>
+          >`
+            SELECT shopcity_scheduler.capture_f7_generation(
+              ${tenant.id}, ${leaseToken}
+            ) AS "sourceGeneration"
+          `;
+          await prisma.branch.update({
+            where: { id: branch.id },
+            data: { timezone: 'Europe/London' },
+          });
+          const [acknowledged] = await tx.$queryRaw<
+            Array<{ acknowledged: boolean }>
+          >`
+            SELECT shopcity_scheduler.acknowledge_f7_work(
+              ${tenant.id},
+              ${leaseToken},
+              ${captured?.sourceGeneration},
+              ${configurationFingerprint},
+              ${new Date()}::timestamptz,
+              ${new Date(Date.now() + 60 * 60 * 1000)}::timestamptz
+            ) AS acknowledged
+          `;
+          if (!acknowledged?.acknowledged) {
+            throw new Error('stale report generation CAS was rejected');
+          }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
+    } catch {
+      rejected = true;
+    }
+
+    expect(rejected).toBe(true);
+    const work = await prisma.reportMaterializationWork.findUniqueOrThrow({
+      where: { tenantId: tenant.id },
+    });
+    expect(work.sourceGeneration).toBeGreaterThan(work.materializedGeneration);
+  });
+
+  it('backs off a failed tenant while continuing to a healthy tenant and retrying fairly', async () => {
+    const failedTenantId = '00000000-0000-4000-8000-000000000001';
+    const healthyTenantId = '00000000-0000-4000-8000-000000000002';
+    await prisma.tenant.createMany({
+      data: [
+        { id: failedTenantId, name: 'Retry Tenant' },
+        { id: healthyTenantId, name: 'Healthy Tenant' },
+      ],
+    });
+    const configurationFingerprint =
+      reportMaterializer.f7ConfigurationFingerprint();
+    const firstNow = new Date(Date.now() + 1_000);
+    const firstToken = randomUUID();
+    const [firstClaim] = await prisma.$queryRaw<
+      Array<{ tenantId: string; leaseToken: string; sourceGeneration: bigint }>
+    >`
+      SELECT "tenantId", "leaseToken", "sourceGeneration"
+      FROM shopcity_scheduler.claim_f7_work(
+        ${firstNow}::timestamptz,
+        ${configurationFingerprint},
+        ${firstToken},
+        420
+      )
+    `;
+    expect(firstClaim?.tenantId).toBe(failedTenantId);
+
+    const [firstFailure] = await prisma.$queryRaw<
+      Array<{ recorded: boolean; retry_count: number; next_attempt_at: Date }>
+    >`
+      SELECT * FROM shopcity_scheduler.fail_f7_work(
+        ${failedTenantId}, ${firstToken}, ${firstNow}::timestamptz, 'TestError'
+      )
+    `;
+    expect(firstFailure).toMatchObject({ recorded: true, retry_count: 1 });
+    expect(firstFailure?.next_attempt_at.getTime()).toBeGreaterThan(
+      firstNow.getTime(),
+    );
+
+    const healthyToken = randomUUID();
+    const [healthyClaim] = await prisma.$queryRaw<
+      Array<{ tenantId: string; leaseToken: string; sourceGeneration: bigint }>
+    >`
+      SELECT "tenantId", "leaseToken", "sourceGeneration"
+      FROM shopcity_scheduler.claim_f7_work(
+        ${firstNow}::timestamptz,
+        ${configurationFingerprint},
+        ${healthyToken},
+        420
+      )
+    `;
+    expect(healthyClaim?.tenantId).toBe(healthyTenantId);
+
+    const idleEligible = await prisma.$queryRaw<Array<{ eligible: boolean }>>`
+      SELECT shopcity_scheduler.f7_has_eligible_work(
+        ${firstNow}::timestamptz, ${configurationFingerprint}
+      ) AS eligible
+    `;
+    expect(idleEligible[0]?.eligible).toBe(false);
+
+    const [requeued] = await prisma.$queryRaw<Array<{ requeued: boolean }>>`
+      SELECT shopcity_scheduler.requeue_f7_work(
+        ${failedTenantId}, 'authorized local recovery test'
+      ) AS requeued
+    `;
+    expect(requeued?.requeued).toBe(true);
+    const [recoveryAudit] = await prisma.$queryRaw<
+      Array<{ requestedBy: string; reason: string }>
+    >`
+      SELECT "requestedBy", "reason"
+      FROM shopcity_scheduler.report_materialization_recovery_audit
+      WHERE "tenantId" = ${failedTenantId}
+      ORDER BY "id" DESC
+      LIMIT 1
+    `;
+    expect(recoveryAudit?.reason).toBe('authorized local recovery test');
+    expect(recoveryAudit?.requestedBy).toBeTruthy();
+    await expect(
+      prisma.$executeRaw`
+        UPDATE shopcity_scheduler.report_materialization_recovery_audit
+        SET "reason" = 'tampered'
+        WHERE "tenantId" = ${failedTenantId}
+      `,
+    ).rejects.toThrow('F7 recovery audit is append-only');
+    await expect(
+      prisma.$executeRaw`
+        DELETE FROM shopcity_scheduler.report_materialization_recovery_audit
+        WHERE "tenantId" = ${failedTenantId}
+      `,
+    ).rejects.toThrow('F7 recovery audit is append-only');
+    await expect(
+      prisma.$executeRaw`
+        TRUNCATE shopcity_scheduler.report_materialization_recovery_audit
+      `,
+    ).rejects.toThrow('F7 recovery audit is append-only');
+
+    const retryToken = randomUUID();
+    const [retryClaim] = await prisma.$queryRaw<
+      Array<{ tenantId: string; leaseToken: string; sourceGeneration: bigint }>
+    >`
+      SELECT "tenantId", "leaseToken", "sourceGeneration"
+      FROM shopcity_scheduler.claim_f7_work(
+        ${new Date()}::timestamptz,
+        ${configurationFingerprint},
+        ${retryToken},
+        420
+      )
+    `;
+    expect(retryClaim?.tenantId).toBe(failedTenantId);
+
+    const work = await prisma.reportMaterializationWork.findUniqueOrThrow({
+      where: { tenantId: failedTenantId },
+    });
+    expect(work.consecutiveFailures).toBe(1);
+    expect(work.lastFailureCategory).toBe('TestError');
+    expect(work.leaseToken).toBe(retryToken);
+  });
+
   it('rebuilds report rows from authoritative source data', async () => {
     const fixture = await createEarnFixture(
       prisma,
@@ -143,6 +511,13 @@ describe('report materialization (int)', () => {
     const liabilityRowsBefore = await prisma.reportLiabilityBucket.findMany({
       where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
     });
+    const cashierRowsBefore = await prisma.reportCashierDailySummary.findMany({
+      where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+    });
+    const redemptionRowsBefore =
+      await prisma.reportRedemptionDailySummary.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      });
     const smsRowsBefore = await prisma.reportSmsDailySummary.findMany({
       where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
     });
@@ -163,6 +538,8 @@ describe('report materialization (int)', () => {
     });
     expect(customerSnapshotBefore).toHaveLength(0);
     expect(liabilityRowsBefore).toHaveLength(0);
+    expect(cashierRowsBefore).toHaveLength(0);
+    expect(redemptionRowsBefore).toHaveLength(0);
     expect(smsRowsBefore).toHaveLength(0);
     expect(stateRowsBefore).toHaveLength(1);
     expect(stateRowsBefore[0]).toMatchObject({
@@ -175,29 +552,42 @@ describe('report materialization (int)', () => {
       asOf: finalMaterializedAt,
     });
 
-    const [summary, customerSnapshot, liabilityRows, smsRows, stateRows] =
-      await Promise.all([
-        prisma.reportDailyFinancialSummary.findMany({
-          where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
-        }),
-        prisma.reportCustomerSnapshot.findMany({
-          where: {
-            tenantId: tenant.id,
-            scope: 'TENANT',
-            scopeKey: tenant.id,
-            customerId: fixture.customer.id,
-          },
-        }),
-        prisma.reportLiabilityBucket.findMany({
-          where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
-        }),
-        prisma.reportSmsDailySummary.findMany({
-          where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
-        }),
-        prisma.reportMaterializationState.findMany({
-          where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
-        }),
-      ]);
+    const [
+      summary,
+      cashierRows,
+      customerSnapshot,
+      liabilityRows,
+      redemptionRows,
+      smsRows,
+      stateRows,
+    ] = await Promise.all([
+      prisma.reportDailyFinancialSummary.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+      prisma.reportCashierDailySummary.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+      prisma.reportCustomerSnapshot.findMany({
+        where: {
+          tenantId: tenant.id,
+          scope: 'TENANT',
+          scopeKey: tenant.id,
+          customerId: fixture.customer.id,
+        },
+      }),
+      prisma.reportLiabilityBucket.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+      prisma.reportRedemptionDailySummary.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+      prisma.reportSmsDailySummary.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+      prisma.reportMaterializationState.findMany({
+        where: { tenantId: tenant.id, scope: 'TENANT', scopeKey: tenant.id },
+      }),
+    ]);
 
     const expectedReportDates = new Set([
       expectedReportDate.toISOString(),
@@ -232,6 +622,18 @@ describe('report materialization (int)', () => {
       });
     }
 
+    expect(cashierRows).toHaveLength(1);
+    expect(cashierRows[0]).toMatchObject({
+      reportDate: expectedReportDate,
+      branchId: branch.id,
+      cashierId: cashier.id,
+      transactionCount: 1,
+      purchaseValueKobo: BigInt(1_000_000),
+      creditIssuedKobo: BigInt(20_000),
+      redemptionCount: 0,
+      redemptionValueKobo: BigInt(0),
+    });
+
     expect(customerSnapshot).toHaveLength(1);
     expect(customerSnapshot[0]).toMatchObject({
       purchaseValueKobo: BigInt(1_000_000),
@@ -242,6 +644,7 @@ describe('report materialization (int)', () => {
 
     expect(liabilityRows).toHaveLength(1);
     expect(liabilityRows[0]?.outstandingKobo).toBe(BigInt(20_000));
+    expect(redemptionRows).toHaveLength(0);
 
     expect(smsRows).toHaveLength(1);
     expect(smsRows[0]).toMatchObject({

@@ -225,6 +225,11 @@ describe('credit expiry invariants (int)', () => {
       },
     );
 
+    const [eligibleBeforeRace] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f1_has_eligible_work(${lot.expiresAt}) AS eligible`;
+    expect(eligibleBeforeRace.eligible).toBe(true);
+
     const [expiryOutcome, redemptionOutcome] = await Promise.allSettled([
       expiryService.expireDueCredit({ now: lot.expiresAt, batchSize: 10 }),
       redeemCreditLot(redemptionPrisma, fixture, lot.id, 11_000n),
@@ -248,6 +253,10 @@ describe('credit expiry invariants (int)', () => {
 
     expect(refreshedLot.remainingAmountKobo).toBe(0n);
     expect(expiredCount + redemptionAllocationCount).toBe(1);
+    const [eligibleAfterRace] = await prisma.$queryRaw<
+      Array<{ eligible: boolean }>
+    >`SELECT shopcity_scheduler.f1_has_eligible_work(${lot.expiresAt}) AS eligible`;
+    expect(eligibleAfterRace.eligible).toBe(false);
   }, 120000);
 
   it('verifies credit expiry SQL guards are present after migration deploy', async () => {

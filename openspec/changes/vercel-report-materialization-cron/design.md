@@ -1,3 +1,5 @@
+> **Historical/superseded:** Release B (`release-b-vercel-preview-compatibility`) removes the local root Vercel Cron declaration and returns 410 from the legacy report trigger. This proposal does not establish current Vercel or cron-job.org state, and no remote configuration was changed.
+
 ## Context
 
 `ReportMaterializerService` and `runReportMaterializationSweep` already implement the authoritative derived-read-model refresh. The API is served by a Vercel Node function (`api/index.ts`), but Vercel Cron is not configured on either ShopCity project. The persistent worker entrypoint also owns unrelated Redis/outbox and expiry loops and must not be started as a serverless request handler.

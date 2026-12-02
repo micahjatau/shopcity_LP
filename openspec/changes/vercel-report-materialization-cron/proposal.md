@@ -1,3 +1,5 @@
+> **Superseded by Release B (`release-b-vercel-preview-compatibility`).** Retained as a historical record; it is not current scheduler configuration or evidence that any external schedule remains active.
+
 ## Why
 
 ShopCity's report tables are precomputed and the latest production materialization is stale (October 21, 2026). The API is deployed on Vercel, but neither ShopCity Vercel project has a Cron job, so the existing long-running worker's report sweep is not being invoked in production.
