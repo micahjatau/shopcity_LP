@@ -13411,16 +13411,22 @@ export type ReceiptsControllerRejectReceiptV1503 = {
 export type ApprovalsControllerListApprovalsV1Params = {
   limit: string;
   cursor: string;
-  /** Filter before cursor pagination; APPROVED includes executed approvals. */
+  /**
+   * Filter before cursor pagination; APPROVED includes executed approvals.
+   */
   status?: ApprovalsControllerListApprovalsV1Status;
-  /** When true, include exact selected-category and pre-search scope totals plus per-category counts; all counts are independent of cursor pagination. */
+  /**
+   * When true, include exact selected-category and pre-search scope totals plus per-category counts; all counts are independent of cursor pagination.
+   */
   includeTotalCount?: boolean;
   /**
    * Search approval fields within the caller’s authorized scope before cursor pagination; any status filter is applied as well.
    * @maxLength 100
    */
   search?: string;
-  /** Filter by category before cursor pagination. Category counts, when requested, remain independent of this filter. */
+  /**
+   * Filter by category before cursor pagination. Category counts, when requested, remain independent of this filter.
+   */
   category?: ApprovalsControllerListApprovalsV1Category;
 };
 
@@ -14339,7 +14345,9 @@ export type LoyaltyControllerEarnV1503 = {
 };
 
 export type LoyaltyControllerSearchTransactionsByReceiptV1Params = {
-  /** Optional exact receipt-number filter; omitted to list the branch */
+  /**
+   * Optional exact receipt-number filter; omitted to list the branch
+   */
   receiptNumber?: string;
   limit?: number;
   cursor?: string;
@@ -18848,11 +18856,17 @@ export type ReportsControllerListCustomerPerformanceV1503 = {
 };
 
 export type ReportsControllerListCashierTodayV1Params = {
-  /** Optional stable customer ID filter within the cashier scope */
+  /**
+   * Optional stable customer ID filter within the cashier scope
+   */
   customerId?: string;
-  /** One-based page number within today’s cashier activity */
+  /**
+   * One-based page number within today’s cashier activity
+   */
   page?: number;
-  /** Maximum number of rows per page, capped at 10 */
+  /**
+   * Maximum number of rows per page, capped at 10
+   */
   limit?: number;
 };
 
@@ -20659,7 +20673,9 @@ export type ReportsControllerGetPilotOperationsSummaryV1503 = {
 };
 
 export type ReportsControllerGetPilotOperationsHistoryV1Params = {
-  /** Hourly history window; defaults to 7d */
+  /**
+   * Hourly history window; defaults to 7d
+   */
   window?: ReportsControllerGetPilotOperationsHistoryV1Window;
 };
 
@@ -21888,7 +21904,9 @@ export type ReportsControllerRefreshSupervisorDashboardV1503 = {
 };
 
 export type NotificationsControllerListTransactionSmsV1Params = {
-  /** @minimum 1 */
+  /**
+   * @minimum 1
+   */
   page?: number;
   /**
    * @minimum 1
@@ -25011,44 +25029,6 @@ export type ConfigurationControllerGetOperationalConfigV1503 = {
   meta: ConfigurationControllerGetOperationalConfigV1503Meta;
 };
 
-const getHeaders = (
-  ...sources: (
-    | RequestInit['headers']
-    | Record<
-        string,
-        string | number | boolean | bigint | readonly string[] | undefined
-      >
-  )[]
-) => {
-  const seen = new Set<string>();
-  const layers: [string, string | readonly string[]][][] = [];
-  for (const source of sources.reverse()) {
-    if (!source) continue;
-    const entries =
-      source instanceof Headers
-        ? source.entries()
-        : Symbol.iterator in source
-          ? Array.from(
-              source as Iterable<Iterable<string>>,
-              (entry) => Array.from(entry) as [string, string],
-            )
-          : Object.entries<
-              string | number | boolean | bigint | readonly string[] | undefined
-            >(source);
-    const layer: [string, string | readonly string[]][] = [];
-    for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase()))
-        layer.push([name, typeof value === 'object' ? value : String(value)]);
-    }
-    for (const [name] of layer) seen.add(name.toLowerCase());
-    layers.push(layer);
-  }
-  return Object.fromEntries(layers.reverse().flat()) as Extract<
-    RequestInit['headers'],
-    Record<string, unknown>
-  >;
-};
-
 export type appControllerGetHelloV1Response200 = {
   data: AppControllerGetHelloV1200;
   status: 200;
@@ -25406,13 +25386,21 @@ export const authControllerRequestPasswordRecoveryV1 = async (
   passwordRecoveryRequestDto: PasswordRecoveryRequestDto,
   options?: RequestInit,
 ): Promise<authControllerRequestPasswordRecoveryV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAuthControllerRequestPasswordRecoveryV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(passwordRecoveryRequestDto),
   });
 
@@ -25506,13 +25494,21 @@ export const authControllerCompletePasswordRecoveryV1 = async (
   passwordRecoveryCompleteDto: PasswordRecoveryCompleteDto,
   options?: RequestInit,
 ): Promise<authControllerCompletePasswordRecoveryV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAuthControllerCompletePasswordRecoveryV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(passwordRecoveryCompleteDto),
   });
 
@@ -25611,13 +25607,21 @@ export const authControllerLoginV1 = async (
   loginDto: LoginDto,
   options?: RequestInit,
 ): Promise<authControllerLoginV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAuthControllerLoginV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(loginDto),
   });
 
@@ -25711,13 +25715,21 @@ export const authControllerCompleteCashierLoginV1 = async (
   cashierLoginCompleteDto: CashierLoginCompleteDto,
   options?: RequestInit,
 ): Promise<authControllerCompleteCashierLoginV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAuthControllerCompleteCashierLoginV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(cashierLoginCompleteDto),
   });
 
@@ -25811,13 +25823,21 @@ export const authControllerSmokeSessionV1 = async (
   smokeSessionBootstrapDto: SmokeSessionBootstrapDto,
   options?: RequestInit,
 ): Promise<authControllerSmokeSessionV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAuthControllerSmokeSessionV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(smokeSessionBootstrapDto),
   });
 
@@ -26389,13 +26409,21 @@ export const usersControllerCreateUserV1 = async (
   createUserDto: CreateUserDto,
   options?: RequestInit,
 ): Promise<usersControllerCreateUserV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getUsersControllerCreateUserV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createUserDto),
   });
 
@@ -26597,13 +26625,21 @@ export const usersControllerUpdateRoleV1 = async (
   updateUserRoleDto: UpdateUserRoleDto,
   options?: RequestInit,
 ): Promise<usersControllerUpdateRoleV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getUsersControllerUpdateRoleV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateUserRoleDto),
   });
 
@@ -26697,13 +26733,21 @@ export const usersControllerUpdateStatusV1 = async (
   updateUserStatusDto: UpdateUserStatusDto,
   options?: RequestInit,
 ): Promise<usersControllerUpdateStatusV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getUsersControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateUserStatusDto),
   });
 
@@ -26890,13 +26934,21 @@ export const branchesControllerCreateBranchV1 = async (
   createBranchDto: CreateBranchDto,
   options?: RequestInit,
 ): Promise<branchesControllerCreateBranchV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getBranchesControllerCreateBranchV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createBranchDto),
   });
 
@@ -26990,13 +27042,21 @@ export const branchesControllerUpdateBranchV1 = async (
   updateBranchDto: UpdateBranchDto,
   options?: RequestInit,
 ): Promise<branchesControllerUpdateBranchV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getBranchesControllerUpdateBranchV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateBranchDto),
   });
 
@@ -27182,13 +27242,21 @@ export const branchesControllerCreateDeviceV1 = async (
   createDeviceDto: CreateDeviceDto,
   options?: RequestInit,
 ): Promise<branchesControllerCreateDeviceV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getBranchesControllerCreateDeviceV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createDeviceDto),
   });
 
@@ -27575,15 +27643,23 @@ export const branchesControllerCompleteDeviceEnrollmentV1 = async (
   completeDeviceEnrollmentDto: CompleteDeviceEnrollmentDto,
   options?: RequestInit,
 ): Promise<branchesControllerCompleteDeviceEnrollmentV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getBranchesControllerCompleteDeviceEnrollmentV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(completeDeviceEnrollmentDto),
     },
   );
@@ -27872,13 +27948,21 @@ export const branchesControllerUpdateDeviceV1 = async (
   updateDeviceDto: UpdateDeviceDto,
   options?: RequestInit,
 ): Promise<branchesControllerUpdateDeviceV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getBranchesControllerUpdateDeviceV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateDeviceDto),
   });
 
@@ -28080,13 +28164,21 @@ export const customersControllerCreateCustomerV1 = async (
   createCustomerDto: CreateCustomerDto,
   options?: RequestInit,
 ): Promise<customersControllerCreateCustomerV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCustomersControllerCreateCustomerV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createCustomerDto),
   });
 
@@ -28410,15 +28502,23 @@ export const customersControllerUpdateCustomerNotificationPreferenceV1 = async (
   updateCustomerNotificationPreferenceDto: UpdateCustomerNotificationPreferenceDto,
   options?: RequestInit,
 ): Promise<customersControllerUpdateCustomerNotificationPreferenceV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getCustomersControllerUpdateCustomerNotificationPreferenceV1Url(id),
     {
       ...options,
       method: 'PATCH',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(updateCustomerNotificationPreferenceDto),
     },
   );
@@ -28525,6 +28625,14 @@ export const customersControllerEnrollExistingCustomerNotificationPreferenceV1 =
     customerNotificationPreferenceChoiceDto: CustomerNotificationPreferenceChoiceDto,
     options?: RequestInit,
   ): Promise<customersControllerEnrollExistingCustomerNotificationPreferenceV1Response> => {
+    const getHeaders = (
+      h?: NonNullable<RequestInit['headers']>,
+    ): Record<string, string | readonly string[]> => {
+      if (!h) return {};
+      if (h instanceof Headers) return Object.fromEntries(h.entries());
+      if (Array.isArray(h)) return Object.fromEntries(h);
+      return h;
+    };
     const res = await fetch(
       getCustomersControllerEnrollExistingCustomerNotificationPreferenceV1Url(
         id,
@@ -28532,10 +28640,10 @@ export const customersControllerEnrollExistingCustomerNotificationPreferenceV1 =
       {
         ...options,
         method: 'POST',
-        headers: getHeaders(
-          { 'Content-Type': 'application/json' },
-          options?.headers,
-        ),
+        headers: {
+          'Content-Type': 'application/json',
+          ...getHeaders(options?.headers),
+        },
         body: JSON.stringify(customerNotificationPreferenceChoiceDto),
       },
     );
@@ -28633,15 +28741,23 @@ export const customersControllerReenrollCustomerWhatsAppConsentV1 = async (
   reenrollWhatsAppConsentDto: ReenrollWhatsAppConsentDto,
   options?: RequestInit,
 ): Promise<customersControllerReenrollCustomerWhatsAppConsentV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getCustomersControllerReenrollCustomerWhatsAppConsentV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(reenrollWhatsAppConsentDto),
     },
   );
@@ -28738,15 +28854,23 @@ export const customersControllerWithdrawWhatsAppConsentV1 = async (
   withdrawWhatsAppConsentDto: WithdrawWhatsAppConsentDto,
   options?: RequestInit,
 ): Promise<customersControllerWithdrawWhatsAppConsentV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getCustomersControllerWithdrawWhatsAppConsentV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(withdrawWhatsAppConsentDto),
     },
   );
@@ -29042,15 +29166,23 @@ export const customersControllerWithdrawMarketingPreferenceV1 = async (
   withdrawCustomerMarketingPreferenceDto: WithdrawCustomerMarketingPreferenceDto,
   options?: RequestInit,
 ): Promise<customersControllerWithdrawMarketingPreferenceV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getCustomersControllerWithdrawMarketingPreferenceV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(withdrawCustomerMarketingPreferenceDto),
     },
   );
@@ -29238,13 +29370,21 @@ export const customersControllerUpdateCustomerV1 = async (
   updateCustomerDto: UpdateCustomerDto,
   options?: RequestInit,
 ): Promise<customersControllerUpdateCustomerV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCustomersControllerUpdateCustomerV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateCustomerDto),
   });
 
@@ -29338,13 +29478,21 @@ export const customersControllerUpdateStatusV1 = async (
   updateCustomerStatusDto: UpdateCustomerStatusDto,
   options?: RequestInit,
 ): Promise<customersControllerUpdateStatusV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCustomersControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateCustomerStatusDto),
   });
 
@@ -29743,13 +29891,21 @@ export const cardsControllerCreateCardV1 = async (
   createCardDto: CreateCardDto,
   options?: RequestInit,
 ): Promise<cardsControllerCreateCardV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCardsControllerCreateCardV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createCardDto),
   });
 
@@ -29843,13 +29999,21 @@ export const cardsControllerReplaceCardV1 = async (
   replaceCardDto: ReplaceCardDto,
   options?: RequestInit,
 ): Promise<cardsControllerReplaceCardV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCardsControllerReplaceCardV1Url(id), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(replaceCardDto),
   });
 
@@ -29943,13 +30107,21 @@ export const cardsControllerUpdateStatusV1 = async (
   updateCardStatusDto: UpdateCardStatusDto,
   options?: RequestInit,
 ): Promise<cardsControllerUpdateStatusV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getCardsControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(updateCardStatusDto),
   });
 
@@ -30051,13 +30223,21 @@ export const receiptsControllerCaptureReceiptV1 = async (
   captureReceiptDto: CaptureReceiptDto,
   options?: RequestInit,
 ): Promise<receiptsControllerCaptureReceiptV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getReceiptsControllerCaptureReceiptV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(captureReceiptDto),
   });
 
@@ -30453,13 +30633,21 @@ export const approvalsControllerDecideApprovalV1 = async (
   approvalDecisionDto: ApprovalDecisionDto,
   options?: RequestInit,
 ): Promise<approvalsControllerDecideApprovalV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getApprovalsControllerDecideApprovalV1Url(id), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(approvalDecisionDto),
   });
 
@@ -30558,13 +30746,21 @@ export const loyaltyControllerEarnV1 = async (
   earnTransactionDto: EarnTransactionDto,
   options?: RequestInit,
 ): Promise<loyaltyControllerEarnV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getLoyaltyControllerEarnV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(earnTransactionDto),
   });
 
@@ -31096,13 +31292,21 @@ export const redemptionsControllerRedeemV1 = async (
   redeemTransactionDto: RedeemTransactionDto,
   options?: RequestInit,
 ): Promise<redemptionsControllerRedeemV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getRedemptionsControllerRedeemV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(redeemTransactionDto),
   });
 
@@ -31197,13 +31401,21 @@ export const reversalsControllerReverseV1 = async (
   reverseTransactionDto: ReverseTransactionDto,
   options?: RequestInit,
 ): Promise<reversalsControllerReverseV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getReversalsControllerReverseV1Url(transactionId), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(reverseTransactionDto),
   });
 
@@ -31297,13 +31509,21 @@ export const adjustmentsControllerCreateV1 = async (
   createAdjustmentDto: CreateAdjustmentDto,
   options?: RequestInit,
 ): Promise<adjustmentsControllerCreateV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getAdjustmentsControllerCreateV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(createAdjustmentDto),
   });
 
@@ -31397,13 +31617,21 @@ export const offlineSyncControllerEarnBatchV1 = async (
   offlineEarnBatchRequestDto: OfflineEarnBatchRequestDto,
   options?: RequestInit,
 ): Promise<offlineSyncControllerEarnBatchV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getOfflineSyncControllerEarnBatchV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(offlineEarnBatchRequestDto),
   });
 
@@ -31718,13 +31946,21 @@ export const fraudControllerDecideFraudFlagV1 = async (
   fraudFlagDecisionDto: FraudFlagDecisionDto,
   options?: RequestInit,
 ): Promise<fraudControllerDecideFraudFlagV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getFraudControllerDecideFraudFlagV1Url(id), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(fraudFlagDecisionDto),
   });
 
@@ -33377,9 +33613,7 @@ export const reportsControllerExportReportV1 = async (
     ? contentType.includes('json')
       ? JSON.parse(body)
       : body
-    : body !== null && contentType && !contentType.includes('json')
-      ? body
-      : {};
+    : {};
   return {
     data,
     status: res.status,
@@ -33845,13 +34079,21 @@ export const whatsAppOperationsControllerApprovePolicyV1 = async (
   approveWhatsAppPolicyDto: ApproveWhatsAppPolicyDto,
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerApprovePolicyV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(getWhatsAppOperationsControllerApprovePolicyV1Url(), {
     ...options,
     method: 'POST',
-    headers: getHeaders(
-      { 'Content-Type': 'application/json' },
-      options?.headers,
-    ),
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
     body: JSON.stringify(approveWhatsAppPolicyDto),
   });
 
@@ -34148,15 +34390,23 @@ export const whatsAppOperationsControllerReconcileActualSpendV1 = async (
   reconcileWhatsAppSpendActualDto: ReconcileWhatsAppSpendActualDto,
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerReconcileActualSpendV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getWhatsAppOperationsControllerReconcileActualSpendV1Url(reservationId),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(reconcileWhatsAppSpendActualDto),
     },
   );
@@ -34253,15 +34503,23 @@ export const whatsAppOperationsControllerRevokePolicyV1 = async (
   revokeWhatsAppPolicyDto: RevokeWhatsAppPolicyDto,
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerRevokePolicyV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getWhatsAppOperationsControllerRevokePolicyV1Url(policyId),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(revokeWhatsAppPolicyDto),
     },
   );
@@ -34359,15 +34617,23 @@ export const whatsAppOperationsControllerUpdateDispatchControlV1 = async (
   updateWhatsAppDispatchControlDto: UpdateWhatsAppDispatchControlDto,
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerUpdateDispatchControlV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getWhatsAppOperationsControllerUpdateDispatchControlV1Url(integrationId),
     {
       ...options,
       method: 'PATCH',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(updateWhatsAppDispatchControlDto),
     },
   );
@@ -34474,15 +34740,23 @@ export const whatsAppOperationsControllerRunWebhookReconciliationV1 = async (
   runWhatsAppWebhookReconciliationDto: RunWhatsAppWebhookReconciliationDto,
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerRunWebhookReconciliationV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getWhatsAppOperationsControllerRunWebhookReconciliationV1Url(integrationId),
     {
       ...options,
       method: 'POST',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(runWhatsAppWebhookReconciliationDto),
     },
   );
@@ -34880,15 +35154,23 @@ export const configurationControllerUpdatePolicyConfigurationV1 = async (
   updatePolicyConfigurationDto: UpdatePolicyConfigurationDto,
   options?: RequestInit,
 ): Promise<configurationControllerUpdatePolicyConfigurationV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
   const res = await fetch(
     getConfigurationControllerUpdatePolicyConfigurationV1Url(),
     {
       ...options,
       method: 'PATCH',
-      headers: getHeaders(
-        { 'Content-Type': 'application/json' },
-        options?.headers,
-      ),
+      headers: {
+        'Content-Type': 'application/json',
+        ...getHeaders(options?.headers),
+      },
       body: JSON.stringify(updatePolicyConfigurationDto),
     },
   );
