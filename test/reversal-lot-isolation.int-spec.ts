@@ -493,7 +493,11 @@ describe('reversal lot isolation (int)', () => {
     const providerEventIds: string[] = [];
     const runtime = new OutboxWorkerRuntime(
       prisma as never,
-      loadWorkerConfig({ ...process.env, REDIS_URL: 'redis://127.0.0.1:6379' }),
+      loadWorkerConfig({
+        ...process.env,
+        REDIS_URL: 'redis://127.0.0.1:6379',
+        OUTBOX_RETRY_DELAY_MS: '60000',
+      }),
       new ScriptedSmsProvider((input) => {
         providerEventIds.push(input.outboxEventId);
         return {
@@ -516,6 +520,39 @@ describe('reversal lot isolation (int)', () => {
       discard: jest.fn(),
     };
     await handleJob(retryJob);
+    const retryState = await prisma.smsMessage.findUniqueOrThrow({
+      where: {
+        tenantId_outboxEventId: {
+          tenantId: fixture.tenantId,
+          outboxEventId: smsEvent.id,
+        },
+      },
+      select: { status: true, attempts: true, nextAttemptAt: true },
+    });
+    expect(providerEventIds).toEqual([smsEvent.id]);
+    expect(retryState).toMatchObject({ status: 'FAILED', attempts: 1 });
+    expect(retryState.nextAttemptAt?.getTime()).toBeGreaterThan(Date.now());
+
+    await handleJob(retryJob);
+    expect(providerEventIds).toEqual([smsEvent.id]);
+    expect(retryJob.discard).toHaveBeenCalledTimes(1);
+
+    const retryAt = new Date(Date.now() - 1_000);
+    await prisma.$transaction([
+      prisma.smsMessage.update({
+        where: {
+          tenantId_outboxEventId: {
+            tenantId: fixture.tenantId,
+            outboxEventId: smsEvent.id,
+          },
+        },
+        data: { nextAttemptAt: retryAt },
+      }),
+      prisma.outboxEvent.update({
+        where: { tenantId_id: { tenantId: fixture.tenantId, id: smsEvent.id } },
+        data: { status: 'FAILED', nextAttemptAt: retryAt },
+      }),
+    ]);
     await handleJob(retryJob);
 
     const afterDelivery = await prisma.loyaltyLedgerEntry.findMany({
