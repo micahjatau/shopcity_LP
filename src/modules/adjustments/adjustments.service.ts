@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   AdjustmentKind,
@@ -20,6 +20,7 @@ import type { AuthContext } from '../../common/auth/session.types';
 import { DomainHttpException } from '../../common/errors/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { TransactionalProducerRoutingService } from '../../common/notifications/transactional-producer-routing.service';
 import { buildBalanceAdjustedSmsPayload } from '../../jobs/sms.templates';
 import { CreateAdjustmentDto } from './adjustments.dto';
 
@@ -54,6 +55,8 @@ export class AdjustmentsService {
     private readonly lotAllocationService: LotAllocationService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    @Optional()
+    private readonly producerRoutingService?: TransactionalProducerRoutingService,
   ) {}
 
   async createAdjustment(
@@ -234,40 +237,50 @@ export class AdjustmentsService {
                 now,
                 prisma,
               );
-            const outboxPayload = buildBalanceAdjustedSmsPayload({
-              transactionId: ledgerEntry.id,
-              adjustmentId: adjustment.id,
-              kind: 'CREDIT',
-              phoneE164: customer.phoneE164,
-              amountKobo,
-              remainingBalanceKobo,
-            });
-
-            const outboxEvent = await prisma.outboxEvent.create({
-              data: {
+            let smsStatus: SmsMessageStatus | null = null;
+            if (this.producerRoutingService?.enabled) {
+              await this.producerRoutingService.routeInTransaction(prisma, {
                 tenantId,
-                aggregateType: 'adjustment',
-                aggregateId: adjustment.id,
-                eventType: 'sms.send',
-                payload: outboxPayload,
-                status: 'PENDING',
-                nextAttemptAt: now,
-              },
-            });
-
-            await prisma.smsMessage.create({
-              data: {
-                tenantId,
-                outboxEventId: outboxEvent.id,
-                ledgerEntryId: ledgerEntry.id,
+                customerId: customer.id,
+                notificationType: 'balance-adjusted',
+                occurrenceId: adjustment.id,
+                now,
+              });
+            } else {
+              const outboxPayload = buildBalanceAdjustedSmsPayload({
+                transactionId: ledgerEntry.id,
                 adjustmentId: adjustment.id,
+                kind: 'CREDIT',
                 phoneE164: customer.phoneE164,
-                template: 'balance-adjusted',
-                payload: outboxPayload,
-                status: SmsMessageStatus.QUEUED,
-                queuedAt: now,
-              },
-            });
+                amountKobo,
+                remainingBalanceKobo,
+              });
+              const outboxEvent = await prisma.outboxEvent.create({
+                data: {
+                  tenantId,
+                  aggregateType: 'adjustment',
+                  aggregateId: adjustment.id,
+                  eventType: 'sms.send',
+                  payload: outboxPayload,
+                  status: 'PENDING',
+                  nextAttemptAt: now,
+                },
+              });
+              await prisma.smsMessage.create({
+                data: {
+                  tenantId,
+                  outboxEventId: outboxEvent.id,
+                  ledgerEntryId: ledgerEntry.id,
+                  adjustmentId: adjustment.id,
+                  phoneE164: customer.phoneE164,
+                  template: 'balance-adjusted',
+                  payload: outboxPayload,
+                  status: SmsMessageStatus.QUEUED,
+                  queuedAt: now,
+                },
+              });
+              smsStatus = SmsMessageStatus.QUEUED;
+            }
 
             await this.auditService.recordWithClient(prisma, {
               tenantId,
@@ -291,7 +304,7 @@ export class AdjustmentsService {
                 id: creditLot.id,
                 expiresAt: creditLot.expiresAt.toISOString(),
               },
-              smsStatus: SmsMessageStatus.QUEUED,
+              smsStatus,
               occurredAt: effectiveAt.toISOString(),
             };
 
@@ -355,39 +368,50 @@ export class AdjustmentsService {
               now,
               prisma,
             );
-          const outboxPayload = buildBalanceAdjustedSmsPayload({
-            transactionId: ledgerEntry.id,
-            adjustmentId: adjustment.id,
-            kind: 'DEBIT',
-            phoneE164: customer.phoneE164,
-            amountKobo,
-            remainingBalanceKobo,
-          });
-          const outboxEvent = await prisma.outboxEvent.create({
-            data: {
+          let smsStatus: SmsMessageStatus | null = null;
+          if (this.producerRoutingService?.enabled) {
+            await this.producerRoutingService.routeInTransaction(prisma, {
               tenantId,
-              aggregateType: 'adjustment',
-              aggregateId: adjustment.id,
-              eventType: 'sms.send',
-              payload: outboxPayload,
-              status: 'PENDING',
-              nextAttemptAt: now,
-            },
-          });
-
-          await prisma.smsMessage.create({
-            data: {
-              tenantId,
-              outboxEventId: outboxEvent.id,
-              ledgerEntryId: ledgerEntry.id,
+              customerId: customer.id,
+              notificationType: 'balance-adjusted',
+              occurrenceId: adjustment.id,
+              now,
+            });
+          } else {
+            const outboxPayload = buildBalanceAdjustedSmsPayload({
+              transactionId: ledgerEntry.id,
               adjustmentId: adjustment.id,
+              kind: 'DEBIT',
               phoneE164: customer.phoneE164,
-              template: 'balance-adjusted',
-              payload: outboxPayload,
-              status: SmsMessageStatus.QUEUED,
-              queuedAt: now,
-            },
-          });
+              amountKobo,
+              remainingBalanceKobo,
+            });
+            const outboxEvent = await prisma.outboxEvent.create({
+              data: {
+                tenantId,
+                aggregateType: 'adjustment',
+                aggregateId: adjustment.id,
+                eventType: 'sms.send',
+                payload: outboxPayload,
+                status: 'PENDING',
+                nextAttemptAt: now,
+              },
+            });
+            await prisma.smsMessage.create({
+              data: {
+                tenantId,
+                outboxEventId: outboxEvent.id,
+                ledgerEntryId: ledgerEntry.id,
+                adjustmentId: adjustment.id,
+                phoneE164: customer.phoneE164,
+                template: 'balance-adjusted',
+                payload: outboxPayload,
+                status: SmsMessageStatus.QUEUED,
+                queuedAt: now,
+              },
+            });
+            smsStatus = SmsMessageStatus.QUEUED;
+          }
 
           await this.auditService.recordWithClient(prisma, {
             tenantId,
@@ -413,7 +437,7 @@ export class AdjustmentsService {
               expiresAt: allocation.expiresAt.toISOString(),
             })),
             creditLot: null,
-            smsStatus: SmsMessageStatus.QUEUED,
+            smsStatus,
             occurredAt: effectiveAt.toISOString(),
           };
 

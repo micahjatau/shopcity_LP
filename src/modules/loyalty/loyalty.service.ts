@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -61,6 +62,7 @@ import {
 } from './approval-category';
 import { EarnTransactionDto } from './loyalty.dto';
 import { buildEarnConfirmedSmsPayload } from '../../jobs/sms.templates';
+import { TransactionalProducerRoutingService } from '../../common/notifications/transactional-producer-routing.service';
 
 const EARN_ENDPOINT = 'POST /api/v1/transactions/earn';
 const APPROVAL_ENDPOINT = 'POST /api/v1/approvals/:id/decision';
@@ -476,6 +478,8 @@ export class LoyaltyService {
       prismaService,
     ),
     private readonly lotAllocationService: LotAllocationService = new LotAllocationService(),
+    @Optional()
+    private readonly producerRoutingService?: TransactionalProducerRoutingService,
   ) {}
 
   private async recordDuplicateReceiptAttempt(
@@ -932,37 +936,48 @@ export class LoyaltyService {
               },
             });
 
-            const outboxPayload = buildEarnConfirmedSmsPayload({
-              receiptId: receipt.id,
-              transactionId: ledgerEntry.id,
-              customerId: transactionCard.customerId,
-              phoneE164: transactionCard.customer.phoneE164,
-              creditKobo,
-            });
-
-            const outboxEvent = await prisma.outboxEvent.create({
-              data: {
+            let smsStatus: SmsMessageStatus | null = null;
+            if (this.producerRoutingService?.enabled) {
+              await this.producerRoutingService.routeInTransaction(prisma, {
                 tenantId,
-                aggregateType: 'receipt',
-                aggregateId: receipt.id,
-                eventType: 'sms.send',
-                payload: outboxPayload,
-                status: 'PENDING',
-                nextAttemptAt: now,
-              },
-            });
-            const smsMessage = await prisma.smsMessage.create({
-              data: {
-                tenantId,
+                customerId: transactionCard.customerId,
+                notificationType: 'earn-confirmed',
+                occurrenceId: ledgerEntry.id,
+                now,
+              });
+            } else {
+              const outboxPayload = buildEarnConfirmedSmsPayload({
                 receiptId: receipt.id,
-                outboxEventId: outboxEvent.id,
+                transactionId: ledgerEntry.id,
+                customerId: transactionCard.customerId,
                 phoneE164: transactionCard.customer.phoneE164,
-                template: 'earn-confirmed',
-                payload: outboxPayload,
-                status: SmsMessageStatus.QUEUED,
-                queuedAt: now,
-              },
-            });
+                creditKobo,
+              });
+              const outboxEvent = await prisma.outboxEvent.create({
+                data: {
+                  tenantId,
+                  aggregateType: 'receipt',
+                  aggregateId: receipt.id,
+                  eventType: 'sms.send',
+                  payload: outboxPayload,
+                  status: 'PENDING',
+                  nextAttemptAt: now,
+                },
+              });
+              const smsMessage = await prisma.smsMessage.create({
+                data: {
+                  tenantId,
+                  receiptId: receipt.id,
+                  outboxEventId: outboxEvent.id,
+                  phoneE164: transactionCard.customer.phoneE164,
+                  template: 'earn-confirmed',
+                  payload: outboxPayload,
+                  status: SmsMessageStatus.QUEUED,
+                  queuedAt: now,
+                },
+              });
+              smsStatus = smsMessage.status;
+            }
 
             await prisma.outboxEvent.create({
               data: {
@@ -1002,7 +1017,7 @@ export class LoyaltyService {
                 ),
               ),
               expiresAt: creditLot.expiresAt.toISOString(),
-              smsStatus: smsMessage.status,
+              smsStatus,
               occurredAt: occurredAt.toISOString(),
               capturedAt: now.toISOString(),
               reviewStatus: 'APPROVED' as const,
@@ -2283,45 +2298,55 @@ export class LoyaltyService {
             },
           });
 
-          const outboxEvent = await prisma.outboxEvent.create({
-            data: {
+          if (this.producerRoutingService?.enabled) {
+            await this.producerRoutingService.routeInTransaction(prisma, {
               tenantId,
-              aggregateType: 'receipt',
-              aggregateId: receipt.id,
-              eventType: 'sms.send',
-              payload: {
-                version: 1,
+              customerId: receipt.customerId,
+              notificationType: 'earn-confirmed',
+              occurrenceId: ledgerEntry.id,
+              now,
+            });
+          } else {
+            const outboxEvent = await prisma.outboxEvent.create({
+              data: {
+                tenantId,
+                aggregateType: 'receipt',
+                aggregateId: receipt.id,
+                eventType: 'sms.send',
+                payload: {
+                  version: 1,
+                  receiptId: receipt.id,
+                  transactionId: ledgerEntry.id,
+                  customerId: receipt.customerId,
+                  phoneE164: receipt.customer.phoneE164,
+                  template: 'earn-confirmed',
+                  creditKobo: creditKobo.toString(),
+                },
+                status: 'PENDING',
+                nextAttemptAt: now,
+              },
+            });
+            await prisma.smsMessage.create({
+              data: {
+                tenantId,
                 receiptId: receipt.id,
-                transactionId: ledgerEntry.id,
-                customerId: receipt.customerId,
+                outboxEventId: outboxEvent.id,
                 phoneE164: receipt.customer.phoneE164,
                 template: 'earn-confirmed',
-                creditKobo: creditKobo.toString(),
+                payload: {
+                  version: 1,
+                  receiptId: receipt.id,
+                  transactionId: ledgerEntry.id,
+                  customerId: receipt.customerId,
+                  phoneE164: receipt.customer.phoneE164,
+                  template: 'earn-confirmed',
+                  creditKobo: creditKobo.toString(),
+                },
+                status: SmsMessageStatus.QUEUED,
+                queuedAt: now,
               },
-              status: 'PENDING',
-              nextAttemptAt: now,
-            },
-          });
-          await prisma.smsMessage.create({
-            data: {
-              tenantId,
-              receiptId: receipt.id,
-              outboxEventId: outboxEvent.id,
-              phoneE164: receipt.customer.phoneE164,
-              template: 'earn-confirmed',
-              payload: {
-                version: 1,
-                receiptId: receipt.id,
-                transactionId: ledgerEntry.id,
-                customerId: receipt.customerId,
-                phoneE164: receipt.customer.phoneE164,
-                template: 'earn-confirmed',
-                creditKobo: creditKobo.toString(),
-              },
-              status: SmsMessageStatus.QUEUED,
-              queuedAt: now,
-            },
-          });
+            });
+          }
 
           await prisma.receipt.update({
             where: { tenantId_id: { tenantId, id: receipt.id } },
@@ -2759,6 +2784,7 @@ export class LoyaltyService {
       {
         activeBalanceService: this.activeBalanceService,
         lotAllocationService: this.lotAllocationService,
+        producerRoutingService: this.producerRoutingService,
       },
       {
         tenantId,

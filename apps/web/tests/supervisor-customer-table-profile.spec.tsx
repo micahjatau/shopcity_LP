@@ -16,6 +16,7 @@ import {
   cardsControllerLookupManagementCardV1,
   customersControllerCreateCustomerV1,
   customersControllerGetCustomerV1,
+  customersControllerGetCustomerNotificationPreferencesV1,
   customersControllerListCustomersV1,
   customersControllerGetCustomerProfileProjectionV1,
   customersControllerUpdateCustomerV1,
@@ -59,6 +60,8 @@ jest.mock('next/navigation', () => ({
 jest.mock('../lib/api/generated-client', () => ({
   cardsControllerLookupManagementCardV1: jest.fn(),
   customersControllerGetCustomerV1: jest.fn(),
+  customersControllerGetCustomerNotificationPreferencesV1: jest.fn(),
+  customersControllerWithdrawWhatsAppConsentV1: jest.fn(),
   customersControllerListCustomersV1: jest.fn(),
   customersControllerCreateCustomerV1: jest.fn(),
   customersControllerUpdateCustomerV1: jest.fn(),
@@ -77,6 +80,26 @@ describe('table-first customer workflow', () => {
     jest
       .mocked(cardsControllerLookupManagementCardV1)
       .mockResolvedValue({ status: 404, data: {} } as never);
+    jest
+      .mocked(customersControllerGetCustomerNotificationPreferencesV1)
+      .mockResolvedValue({
+        status: 200,
+        data: {
+          data: {
+            preference: {
+              channel: 'WHATSAPP',
+              version: 1,
+              source: 'TEST',
+            },
+            whatsappConsent: {
+              status: 'ACTIVE',
+              authorized: true,
+              currentEventId: 'test-current-event',
+            },
+            whatsappWithdrawalAvailable: false,
+          },
+        },
+      } as never);
     jest.mocked(customersControllerListCustomersV1).mockResolvedValue({
       status: 200,
       data: { data: { items: [] } },

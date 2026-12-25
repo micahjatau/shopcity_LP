@@ -21,6 +21,7 @@ import { SupervisorCustomerStatusBadge } from './supervisor-customer-status-badg
 import { SupervisorVirtualCardPreview } from './supervisor-virtual-card-preview';
 import { SupervisorCardManagement } from './supervisor-card-management';
 import { TransactionCreditBreakdown } from './transaction-credit-breakdown';
+import { CustomerWhatsAppConsentPanel } from './customer-whatsapp-consent-panel';
 
 function ProfileMetric({
   label,
@@ -1700,6 +1701,12 @@ export function CustomerDetailsDialog({
                             </dd>
                           </div>
                         </dl>
+                      ) : null}
+                      {profileAudience !== 'cashier' &&
+                      typeof customer.id === 'string' ? (
+                        <CustomerWhatsAppConsentPanel
+                          customerId={customer.id}
+                        />
                       ) : null}
                     </section>
                   )}

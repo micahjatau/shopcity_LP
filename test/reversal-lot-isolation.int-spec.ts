@@ -541,7 +541,7 @@ describe('reversal lot isolation (int)', () => {
     expect(message).toMatchObject({
       status: 'FAILED',
       attempts: 2,
-      lastError: 'simulated async provider failure',
+      lastError: 'SMS provider returned a retryable failure',
     });
     await expectSingleGroupedReversal(prisma, fixture, pair);
   }, 120000);

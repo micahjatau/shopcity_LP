@@ -11,6 +11,23 @@ import {
   type SmsProvider,
 } from './sms.provider';
 
+export class SmsProviderConfigurationError extends Error {
+  readonly code = 'SMS_PROVIDER_CONFIGURATION';
+  readonly safeDiagnostic: string;
+
+  constructor(safeDiagnostic: string) {
+    super(safeDiagnostic);
+    this.name = 'SmsProviderConfigurationError';
+    this.safeDiagnostic = safeDiagnostic;
+  }
+}
+
+export function isSmsProviderConfigurationError(
+  error: unknown,
+): error is SmsProviderConfigurationError {
+  return error instanceof SmsProviderConfigurationError;
+}
+
 export function createSmsProvider(env = process.env): SmsProvider {
   const result = workerEnvValidationSchema.validate(env, {
     allowUnknown: true,
@@ -18,8 +35,16 @@ export function createSmsProvider(env = process.env): SmsProvider {
   });
 
   if (result.error) {
-    throw new Error(
-      `Invalid SMS provider environment: ${result.error.message}`,
+    const details = result.error.details
+      .map(({ path, type }) => {
+        const key = path.join('.') || 'provider configuration';
+        return type === 'any.required'
+          ? `"${key}" is required`
+          : `"${key}" is invalid (${type})`;
+      })
+      .join('; ');
+    throw new SmsProviderConfigurationError(
+      `Invalid SMS provider environment: ${details}`,
     );
   }
 
@@ -38,17 +63,21 @@ export function createSmsProvider(env = process.env): SmsProvider {
     nodeEnv === 'production' &&
     (mode === 'deterministic' || mode === 'sandbox')
   ) {
-    throw new Error(
+    throw new SmsProviderConfigurationError(
       'Fake SMS providers are not allowed in production; use SMS_PROVIDER_MODE=real',
     );
   }
 
   if (nodeEnv === 'production' && arkeselSandbox) {
-    throw new Error('Arkesel sandbox is not allowed in production');
+    throw new SmsProviderConfigurationError(
+      'Arkesel sandbox is not allowed in production',
+    );
   }
 
   if (nodeEnv === 'production' && africastalkingSandbox) {
-    throw new Error("Africa's Talking sandbox is not allowed in production");
+    throw new SmsProviderConfigurationError(
+      "Africa's Talking sandbox is not allowed in production",
+    );
   }
 
   switch (mode) {
@@ -72,17 +101,17 @@ export function createSmsProvider(env = process.env): SmsProvider {
           : readString(values, 'AFRICASTALKING_LIVE_USERNAME').trim();
         const senderId = readString(values, 'AFRICASTALKING_SENDER_ID').trim();
         if (!apiKey) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             `AFRICASTALKING_${africastalkingSandbox ? 'SANDBOX' : 'LIVE'}_API_KEY is required for real Africa's Talking mode`,
           );
         }
         if (!username) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             "AFRICASTALKING_LIVE_USERNAME is required for live Africa's Talking mode",
           );
         }
         if (!africastalkingSandbox && !senderId) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             "AFRICASTALKING_SENDER_ID is required for live Africa's Talking mode",
           );
         }
@@ -102,10 +131,14 @@ export function createSmsProvider(env = process.env): SmsProvider {
         const apiKey = readString(values, 'TERMII_API_KEY').trim();
         const senderId = readString(values, 'TERMII_SENDER_ID').trim();
         if (!apiKey) {
-          throw new Error('TERMII_API_KEY is required for real Termii mode');
+          throw new SmsProviderConfigurationError(
+            'TERMII_API_KEY is required for real Termii mode',
+          );
         }
         if (!senderId) {
-          throw new Error('TERMII_SENDER_ID is required for real Termii mode');
+          throw new SmsProviderConfigurationError(
+            'TERMII_SENDER_ID is required for real Termii mode',
+          );
         }
 
         return new TermiiSmsProvider({
@@ -130,12 +163,12 @@ export function createSmsProvider(env = process.env): SmsProvider {
           'TWILIO_MESSAGING_SERVICE_SID',
         ).trim();
         if (!accountSid || !apiKey || !apiSecret) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             'TWILIO_ACCOUNT_SID, TWILIO_API_KEY, and TWILIO_API_SECRET are required for real Twilio mode',
           );
         }
         if (Boolean(fromNumber) === Boolean(messagingServiceSid)) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             'Configure exactly one of TWILIO_FROM_NUMBER or TWILIO_MESSAGING_SERVICE_SID for real Twilio mode',
           );
         }
@@ -154,10 +187,12 @@ export function createSmsProvider(env = process.env): SmsProvider {
         const apiKey = readString(values, 'ARKESEL_API_KEY').trim();
         const senderId = readString(values, 'ARKESEL_SENDER_ID').trim();
         if (!apiKey) {
-          throw new Error('ARKESEL_API_KEY is required for real Arkesel mode');
+          throw new SmsProviderConfigurationError(
+            'ARKESEL_API_KEY is required for real Arkesel mode',
+          );
         }
         if (!senderId) {
-          throw new Error(
+          throw new SmsProviderConfigurationError(
             'ARKESEL_SENDER_ID is required for real Arkesel mode',
           );
         }
@@ -180,19 +215,27 @@ export function createSmsProvider(env = process.env): SmsProvider {
       const apiKey = readString(values, 'SMS_PROVIDER_API_KEY').trim();
       const senderId = readString(values, 'SMS_PROVIDER_SENDER_ID').trim();
       if (!url) {
-        throw new Error('SMS_PROVIDER_URL is required for real SMS mode');
+        throw new SmsProviderConfigurationError(
+          'SMS_PROVIDER_URL is required for real SMS mode',
+        );
       }
 
       if (!username) {
-        throw new Error('SMS_PROVIDER_USERNAME is required for real SMS mode');
+        throw new SmsProviderConfigurationError(
+          'SMS_PROVIDER_USERNAME is required for real SMS mode',
+        );
       }
 
       if (!apiKey) {
-        throw new Error('SMS_PROVIDER_API_KEY is required for real SMS mode');
+        throw new SmsProviderConfigurationError(
+          'SMS_PROVIDER_API_KEY is required for real SMS mode',
+        );
       }
 
       if (!senderId) {
-        throw new Error('SMS_PROVIDER_SENDER_ID is required for real SMS mode');
+        throw new SmsProviderConfigurationError(
+          'SMS_PROVIDER_SENDER_ID is required for real SMS mode',
+        );
       }
 
       return new EbulkSmsProvider({
@@ -210,7 +253,9 @@ export function createSmsProvider(env = process.env): SmsProvider {
     case 'deterministic':
       return new DeterministicSmsProvider();
     default:
-      throw new Error(`Unsupported SMS provider mode: ${mode}`);
+      throw new SmsProviderConfigurationError(
+        `Unsupported SMS provider mode: ${mode}`,
+      );
   }
 }
 

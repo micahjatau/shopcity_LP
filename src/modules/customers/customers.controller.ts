@@ -3,6 +3,8 @@ import {
   Controller,
   Headers,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Patch,
   Post,
@@ -22,9 +24,13 @@ import { Roles } from '../../common/auth/roles.decorator';
 import { CustomersService } from './customers.service';
 import {
   CreateCustomerDto,
+  CustomerNotificationPreferenceChoiceDto,
+  ReenrollWhatsAppConsentDto,
   UpdateCustomerDto,
+  UpdateCustomerNotificationPreferenceDto,
   UpdateCustomerStatusDto,
   WithdrawCustomerMarketingPreferenceDto,
+  WithdrawWhatsAppConsentDto,
 } from './customers.dto';
 import {
   apiErrorEnvelopeResponses,
@@ -100,6 +106,25 @@ export class CustomersController {
     );
   }
 
+  @Get('registration-notification-capture-status')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Read server-side registration notification capture availability',
+  })
+  @apiSuccessEnvelopeResponse({
+    dataSchema: {
+      type: 'object',
+      required: ['registrationNotificationCaptureAvailable'],
+      properties: {
+        registrationNotificationCaptureAvailable: { type: 'boolean' },
+      },
+    },
+  })
+  registrationNotificationCaptureStatus() {
+    return this.customersService.registrationNotificationCaptureStatus();
+  }
+
   @Post()
   @Version('1')
   @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
@@ -116,6 +141,254 @@ export class CustomersController {
       request.authContext!,
       dto,
       idempotencyKey,
+    );
+  }
+
+  @Get(':id/notification-preferences')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @ApiOperation({
+    summary: 'Read scoped notification preference and WhatsApp consent state',
+  })
+  @apiSuccessEnvelopeResponse({
+    dataSchema: {
+      type: 'object',
+      required: [
+        'preference',
+        'whatsappConsent',
+        'whatsappWithdrawalAvailable',
+        'customerPreferenceCaptureAvailable',
+        'existingCustomerEnrollmentAvailable',
+        'whatsappReenrollmentAvailable',
+      ],
+      properties: {
+        preference: {
+          type: 'object',
+          nullable: true,
+          required: ['channel', 'version', 'source', 'currentEventId'],
+          properties: {
+            channel: {
+              type: 'string',
+              enum: ['SMS', 'WHATSAPP', 'EMAIL', 'NONE'],
+              nullable: true,
+            },
+            version: { type: 'integer' },
+            source: { type: 'string', nullable: true },
+            currentEventId: { type: 'string', format: 'uuid', nullable: true },
+          },
+        },
+        whatsappConsent: {
+          type: 'object',
+          required: ['status', 'authorized', 'currentEventId'],
+          properties: {
+            status: {
+              type: 'string',
+              enum: ['ABSENT', 'ACTIVE', 'WITHDRAWN', 'SUPERSEDED'],
+            },
+            authorized: { type: 'boolean' },
+            currentEventId: { type: 'string', format: 'uuid', nullable: true },
+          },
+        },
+        whatsappWithdrawalAvailable: { type: 'boolean' },
+        customerPreferenceCaptureAvailable: { type: 'boolean' },
+        existingCustomerEnrollmentAvailable: { type: 'boolean' },
+        whatsappReenrollmentAvailable: { type: 'boolean' },
+      },
+    },
+  })
+  getCustomerNotificationPreferences(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') customerId: string,
+  ) {
+    return this.customersService.getCustomerNotificationPreferences(
+      request.authContext!,
+      customerId,
+    );
+  }
+
+  @Post(':id/notification-preferences/enroll')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record a one-time existing-customer notification choice',
+  })
+  @apiSuccessEnvelopeResponse({
+    description: 'Existing-customer notification choice recorded',
+    status: HttpStatus.OK,
+    dataSchema: {
+      type: 'object',
+      required: [
+        'status',
+        'preferenceChannel',
+        'consentStatus',
+        'reconciliationRequiredCount',
+      ],
+      properties: {
+        status: { type: 'string', enum: ['APPLIED', 'ALREADY_APPLIED'] },
+        preferenceChannel: {
+          type: 'string',
+          enum: ['SMS', 'WHATSAPP', 'EMAIL', 'NONE'],
+          nullable: true,
+        },
+        consentStatus: {
+          type: 'string',
+          enum: ['ABSENT', 'ACTIVE', 'WITHDRAWN', 'SUPERSEDED'],
+        },
+        consentEventId: { type: 'string', format: 'uuid', nullable: true },
+        reconciliationRequiredCount: { type: 'integer', minimum: 0 },
+      },
+    },
+  })
+  enrollExistingCustomerNotificationPreference(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') customerId: string,
+    @Body() dto: CustomerNotificationPreferenceChoiceDto,
+  ) {
+    return this.customersService.enrollExistingCustomerNotificationPreference(
+      request.authContext!,
+      customerId,
+      dto.choice,
+    );
+  }
+
+  @Patch(':id/notification-preferences')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Update a customer notification preference with current evidence',
+  })
+  @apiSuccessEnvelopeResponse({
+    description: 'Customer notification preference updated',
+    status: HttpStatus.OK,
+    dataSchema: {
+      type: 'object',
+      required: [
+        'status',
+        'preferenceChannel',
+        'consentStatus',
+        'reconciliationRequiredCount',
+      ],
+      properties: {
+        status: { type: 'string', enum: ['APPLIED', 'ALREADY_APPLIED'] },
+        preferenceChannel: {
+          type: 'string',
+          enum: ['SMS', 'WHATSAPP', 'EMAIL', 'NONE'],
+          nullable: true,
+        },
+        consentStatus: {
+          type: 'string',
+          enum: ['ABSENT', 'ACTIVE', 'WITHDRAWN', 'SUPERSEDED'],
+        },
+        consentEventId: { type: 'string', format: 'uuid', nullable: true },
+        reconciliationRequiredCount: { type: 'integer', minimum: 0 },
+      },
+    },
+  })
+  updateCustomerNotificationPreference(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') customerId: string,
+    @Body() dto: UpdateCustomerNotificationPreferenceDto,
+  ) {
+    return this.customersService.updateCustomerNotificationPreference(
+      request.authContext!,
+      customerId,
+      dto.expectedCurrentEventId ?? null,
+      dto.choice,
+    );
+  }
+
+  @Post(':id/whatsapp-consent/reenroll')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Formally re-enroll WhatsApp consent with fresh customer evidence',
+  })
+  @apiSuccessEnvelopeResponse({
+    description: 'WhatsApp consent formally re-enrolled',
+    status: HttpStatus.OK,
+    dataSchema: {
+      type: 'object',
+      required: [
+        'status',
+        'preferenceChannel',
+        'consentStatus',
+        'consentEventId',
+        'reconciliationRequiredCount',
+      ],
+      properties: {
+        status: { type: 'string', enum: ['APPLIED', 'ALREADY_APPLIED'] },
+        preferenceChannel: {
+          type: 'string',
+          enum: ['SMS', 'WHATSAPP', 'EMAIL', 'NONE'],
+          nullable: true,
+        },
+        consentStatus: {
+          type: 'string',
+          enum: ['ABSENT', 'ACTIVE', 'WITHDRAWN', 'SUPERSEDED'],
+        },
+        consentEventId: { type: 'string', format: 'uuid' },
+        reconciliationRequiredCount: { type: 'integer', minimum: 0 },
+      },
+    },
+  })
+  reenrollCustomerWhatsAppConsent(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') customerId: string,
+    @Body() dto: ReenrollWhatsAppConsentDto,
+  ) {
+    return this.customersService.reenrollCustomerWhatsAppConsent(
+      request.authContext!,
+      customerId,
+      dto.expectedCurrentEventId,
+    );
+  }
+
+  @Post(':id/whatsapp-consent/withdraw')
+  @Version('1')
+  @Roles(UserRole.SUPERVISOR, UserRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record a customer-requested WhatsApp consent withdrawal',
+  })
+  @apiSuccessEnvelopeResponse({
+    description: 'WhatsApp consent withdrawal recorded',
+    status: HttpStatus.OK,
+    dataSchema: {
+      type: 'object',
+      required: [
+        'status',
+        'preferenceChannel',
+        'consentStatus',
+        'reconciliationRequiredCount',
+      ],
+      properties: {
+        status: { type: 'string', enum: ['APPLIED', 'ALREADY_APPLIED'] },
+        preferenceChannel: {
+          type: 'string',
+          enum: ['SMS', 'WHATSAPP', 'EMAIL', 'NONE'],
+          nullable: true,
+        },
+        consentStatus: {
+          type: 'string',
+          enum: ['ABSENT', 'ACTIVE', 'WITHDRAWN', 'SUPERSEDED'],
+        },
+        consentEventId: { type: 'string', format: 'uuid', nullable: true },
+        reconciliationRequiredCount: { type: 'integer', minimum: 0 },
+      },
+    },
+  })
+  withdrawWhatsAppConsent(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') customerId: string,
+    @Body() dto: WithdrawWhatsAppConsentDto,
+  ) {
+    return this.customersService.withdrawWhatsAppConsent(
+      request.authContext!,
+      customerId,
+      dto.expectedCurrentEventId,
     );
   }
 

@@ -327,6 +327,33 @@ export const envValidationSchema = Joi.object({
     .min(1)
     .max(1000)
     .default(100),
+  P3C_CREDIT_EXPIRY_ROUTING_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  WHATSAPP_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
+  WHATSAPP_PROVIDER_TIMEOUT_MS: Joi.when('WHATSAPP_ENABLED', {
+    is: true,
+    then: Joi.number().integer().min(1000).max(30000).required(),
+    otherwise: Joi.number().integer().min(1000).max(30000).default(10000),
+  }),
+  WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: Joi.when('WHATSAPP_ENABLED', {
+    is: true,
+    then: Joi.number().integer().min(1000).max(86400000).required(),
+    otherwise: Joi.number().integer().min(1000).max(86400000).optional(),
+  }),
   SMS_PROVIDER_VENDOR: Joi.string()
     .valid('ebulksms', 'arkesel', 'africastalking', 'twilio', 'termii')
     .default('ebulksms'),

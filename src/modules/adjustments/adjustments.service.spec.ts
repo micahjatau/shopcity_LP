@@ -156,6 +156,59 @@ describe('AdjustmentsService', () => {
     expect(tx.idempotencyRecord.create).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['CREDIT', 'DEBIT'] as const)(
+    'writes a channel-neutral route for %s without SMS or outbox rows when P3-D is enabled',
+    async (kind) => {
+      const tx = transactionClient();
+      const producerRoutingService = {
+        enabled: true,
+        routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+      };
+      const service = createService({
+        transaction: jest.fn((callback: (client: typeof tx) => unknown) =>
+          callback(tx),
+        ),
+        producerRoutingService,
+        lotAllocationService: {
+          allocateDebit: jest.fn().mockResolvedValue([
+            {
+              creditLotId: 'lot-1',
+              amountKobo: 2_000n,
+              allocationOrder: 1,
+              expiresAt: new Date('2026-08-26T12:00:00.000Z'),
+            },
+          ]),
+        },
+      });
+
+      const response = await service.createAdjustment(
+        'tenant-1',
+        actor(UserRole.ADMIN),
+        `idem-p3d-${kind.toLowerCase()}`,
+        {
+          customerId: 'customer-1',
+          kind,
+          amountKobo: 2_000,
+          reason: 'P3-D synthetic adjustment',
+          effectiveAt: '2026-07-26T12:00:00.000Z',
+        },
+      );
+
+      expect(response.smsStatus).toBeNull();
+      expect(tx.smsMessage.create).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+      expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          tenantId: 'tenant-1',
+          customerId: 'customer-1',
+          notificationType: 'balance-adjusted',
+          occurrenceId: 'adjustment-1',
+        }),
+      );
+    },
+  );
+
   it('replays a completed matching idempotency record without financial writes', async () => {
     const tx = transactionClient();
     const storedResponse = {
@@ -359,6 +412,10 @@ function createService(options?: {
     findUnique: jest.Mock;
     create: jest.Mock;
   };
+  producerRoutingService?: {
+    enabled: boolean;
+    routeInTransaction: jest.Mock;
+  };
 }) {
   const tx = transactionClient();
   const transaction =
@@ -392,6 +449,7 @@ function createService(options?: {
             options?.config?.ADJUSTMENT_AMOUNT_CEILING_KOBO ?? 100_000_000,
         })[key],
     } as never,
+    options?.producerRoutingService as never,
   );
 }
 

@@ -6,7 +6,7 @@ import { OutboxProcessingService } from './outbox-processing.service';
 type RawQuery = { sql: string; values: unknown[] };
 
 describe('OutboxProcessingService', () => {
-  const config = (values: Record<string, number | string | Date>) =>
+  const config = (values: Record<string, number | string | Date | boolean>) =>
     ({
       get: (key: string, fallback?: number) => values[key] ?? fallback,
     }) as unknown as ConfigService;
@@ -163,6 +163,67 @@ describe('OutboxProcessingService', () => {
     expect(processBatch).toHaveBeenCalledWith('sms.send');
     expect(processBatch).toHaveBeenCalledWith('fraud.evaluate');
     expect(processBatch).toHaveBeenCalledWith('report.refresh');
+  });
+
+  it('does not claim WhatsApp events unless the global gate is explicitly true', async () => {
+    const transaction = jest.fn();
+    const service = new OutboxProcessingService(
+      { $transaction: transaction } as never,
+      config({ WHATSAPP_ENABLED: false }),
+      {} as never,
+      {} as never,
+      { processOutboxEvent: jest.fn() } as never,
+    );
+
+    await expect(service.processBatch('whatsapp.send')).resolves.toEqual({
+      claimed: 0,
+      completed: 0,
+      retried: 0,
+      deadLettered: 0,
+    });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('claims WhatsApp only through the dedicated F11 dispatcher', async () => {
+    const claimed = [{ tenantId: 'tenant-1', id: 'wa-outbox-1' }];
+    const queryRaw = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(claimed);
+    const tx = { $queryRaw: queryRaw };
+    const prisma = {
+      $transaction: jest.fn(
+        (callback: (value: typeof tx) => Promise<unknown>) => callback(tx),
+      ),
+      outboxEvent: {
+        findUnique: jest.fn().mockResolvedValue({
+          status: 'COMPLETED',
+          processedAt: new Date(),
+          deadLetteredAt: null,
+        }),
+      },
+    } as never;
+    const processOutboxEvent = jest.fn().mockResolvedValue(undefined);
+    const service = new OutboxProcessingService(
+      prisma,
+      config({ WHATSAPP_ENABLED: true, CRON_OUTBOX_BATCH_SIZE: 10 }),
+      {} as never,
+      {} as never,
+      { processOutboxEvent } as never,
+    );
+
+    await expect(service.processBatch('whatsapp.send')).resolves.toEqual({
+      claimed: 1,
+      completed: 1,
+      retried: 0,
+      deadLettered: 0,
+    });
+    const calls = queryRaw.mock.calls as unknown as Array<[RawQuery]>;
+    expect(calls[1]?.[0].values).toContain('whatsapp.send');
+    expect(processOutboxEvent).toHaveBeenCalledWith({
+      id: 'wa-outbox-1',
+      tenantId: 'tenant-1',
+    });
   });
 
   it('continues non-SMS F10 lanes when the SMS cutoff is missing or invalid', async () => {

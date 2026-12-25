@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   AdjustmentKind,
   LedgerEntryDirection,
@@ -19,6 +19,7 @@ import type { AuthContext } from '../../common/auth/session.types';
 import { DomainHttpException } from '../../common/errors/domain.exception';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { TransactionalProducerRoutingService } from '../../common/notifications/transactional-producer-routing.service';
 import { buildTransactionReversedSmsPayload } from '../../jobs/sms.templates';
 import { ReverseTransactionDto } from './reversals.dto';
 
@@ -63,6 +64,8 @@ export class ReversalsService {
     private readonly activeBalanceService: ActiveBalanceService,
     private readonly lotAllocationService: LotAllocationService,
     private readonly auditService: AuditService,
+    @Optional()
+    private readonly producerRoutingService?: TransactionalProducerRoutingService,
   ) {}
 
   async reverse(
@@ -157,6 +160,7 @@ export class ReversalsService {
       activeBalanceService: this.activeBalanceService,
       lotAllocationService: this.lotAllocationService,
       auditService: this.auditService,
+      producerRoutingService: this.producerRoutingService,
       tenantId,
       actor,
       transactionId,
@@ -172,6 +176,7 @@ async function runReverseTransaction(input: {
   activeBalanceService: ActiveBalanceService;
   lotAllocationService: LotAllocationService;
   auditService: AuditService;
+  producerRoutingService?: TransactionalProducerRoutingService;
   tenantId: string;
   actor: AuthContext;
   transactionId: string;
@@ -413,11 +418,13 @@ async function runReverseTransaction(input: {
           await persistReverseNotification({
             prisma,
             tenantId: input.tenantId,
+            customerId: original.customerId,
             phoneE164: original.customer.phoneE164,
             reversalLedgerEntryId: reversalLedgerEntry.id,
             originalTransactionId: original.id,
             receiptId: original.receiptId ?? null,
             occurredAt: now,
+            producerRoutingService: input.producerRoutingService,
           });
 
           await input.auditService.recordWithClient(prisma, {
@@ -442,7 +449,9 @@ async function runReverseTransaction(input: {
             newActiveBalanceKobo: Number(remainingBalanceKobo),
             allocations,
             restorations,
-            smsStatus: SmsMessageStatus.QUEUED,
+            smsStatus: input.producerRoutingService?.enabled
+              ? null
+              : SmsMessageStatus.QUEUED,
             occurredAt: now.toISOString(),
             requestedAt: now.toISOString(),
           };
@@ -540,12 +549,14 @@ async function runReverseTransaction(input: {
           await persistReverseNotification({
             prisma,
             tenantId: input.tenantId,
+            customerId: original.customerId,
             phoneE164: original.customer.phoneE164,
             reversalLedgerEntryId: reversalLedgerEntry.id,
             originalTransactionId: original.id,
             receiptId:
               original.receiptId ?? original.redemption?.receiptId ?? null,
             occurredAt: now,
+            producerRoutingService: input.producerRoutingService,
           });
 
           await input.auditService.recordWithClient(prisma, {
@@ -570,7 +581,9 @@ async function runReverseTransaction(input: {
             newActiveBalanceKobo: Number(remainingBalanceKobo),
             allocations,
             restorations,
-            smsStatus: SmsMessageStatus.QUEUED,
+            smsStatus: input.producerRoutingService?.enabled
+              ? null
+              : SmsMessageStatus.QUEUED,
             occurredAt: now.toISOString(),
             requestedAt: now.toISOString(),
           };
@@ -666,11 +679,13 @@ async function runReverseTransaction(input: {
           await persistReverseNotification({
             prisma,
             tenantId: input.tenantId,
+            customerId: original.customerId,
             phoneE164: original.customer.phoneE164,
             reversalLedgerEntryId: reversalLedgerEntry.id,
             originalTransactionId: original.id,
             receiptId: null,
             occurredAt: now,
+            producerRoutingService: input.producerRoutingService,
           });
 
           await input.auditService.recordWithClient(prisma, {
@@ -695,7 +710,9 @@ async function runReverseTransaction(input: {
             newActiveBalanceKobo: Number(remainingBalanceKobo),
             allocations,
             restorations,
-            smsStatus: SmsMessageStatus.QUEUED,
+            smsStatus: input.producerRoutingService?.enabled
+              ? null
+              : SmsMessageStatus.QUEUED,
             occurredAt: now.toISOString(),
             requestedAt: now.toISOString(),
           };
@@ -788,11 +805,13 @@ async function runReverseTransaction(input: {
           await persistReverseNotification({
             prisma,
             tenantId: input.tenantId,
+            customerId: original.customerId,
             phoneE164: original.customer.phoneE164,
             reversalLedgerEntryId: reversalLedgerEntry.id,
             originalTransactionId: original.id,
             receiptId: null,
             occurredAt: now,
+            producerRoutingService: input.producerRoutingService,
           });
 
           await input.auditService.recordWithClient(prisma, {
@@ -817,7 +836,9 @@ async function runReverseTransaction(input: {
             newActiveBalanceKobo: Number(remainingBalanceKobo),
             allocations,
             restorations,
-            smsStatus: SmsMessageStatus.QUEUED,
+            smsStatus: input.producerRoutingService?.enabled
+              ? null
+              : SmsMessageStatus.QUEUED,
             occurredAt: now.toISOString(),
             requestedAt: now.toISOString(),
           };
@@ -1337,11 +1358,13 @@ async function reversePairedSettlement(input: {
   await persistReverseNotification({
     prisma,
     tenantId: reversal.tenantId,
+    customerId: redeem.customerId,
     phoneE164: redeem.customer.phoneE164,
     reversalLedgerEntryId: earnReversal.id,
     originalTransactionId: input.originalId,
     receiptId,
     occurredAt: now,
+    producerRoutingService: reversal.producerRoutingService,
   });
   await reversal.auditService.recordWithClient(prisma, {
     tenantId: reversal.tenantId,
@@ -1382,7 +1405,9 @@ async function reversePairedSettlement(input: {
       creditLotId: restoration.creditLotId,
       amountKobo: Number(restoration.amountKobo),
     })),
-    smsStatus: SmsMessageStatus.QUEUED,
+    smsStatus: reversal.producerRoutingService?.enabled
+      ? null
+      : SmsMessageStatus.QUEUED,
     occurredAt: now.toISOString(),
     requestedAt: now.toISOString(),
   };
@@ -1400,7 +1425,9 @@ async function reversePairedSettlement(input: {
 async function persistReverseNotification(input: {
   prisma: Prisma.TransactionClient;
   tenantId: string;
+  customerId: string;
   phoneE164: string;
+  producerRoutingService?: TransactionalProducerRoutingService;
   reversalLedgerEntryId: string;
   originalTransactionId: string;
   receiptId: string | null;
@@ -1423,6 +1450,17 @@ async function persistReverseNotification(input: {
       nextAttemptAt: input.occurredAt,
     },
   });
+
+  if (input.producerRoutingService?.enabled) {
+    await input.producerRoutingService.routeInTransaction(input.prisma, {
+      tenantId: input.tenantId,
+      customerId: input.customerId,
+      notificationType: 'transaction-reversed',
+      occurrenceId: input.reversalLedgerEntryId,
+      now: input.occurredAt,
+    });
+    return;
+  }
 
   const outboxEvent = await input.prisma.outboxEvent.create({
     data: {

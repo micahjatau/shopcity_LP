@@ -14,7 +14,10 @@ import {
   TermiiSmsProvider,
   TwilioSmsProvider,
 } from './sms.provider';
-import { createSmsProvider } from './sms.provider.factory';
+import {
+  createSmsProvider,
+  SmsProviderConfigurationError,
+} from './sms.provider.factory';
 import {
   buildBalanceAdjustedSmsPayload,
   buildCreditExpiryReminderSmsPayload,
@@ -69,6 +72,8 @@ describe('sms provider selection', () => {
         status: 'SENT',
         providerMessageId: 'sms-1',
       });
+      expect(provider.requiresLocalSubmissionReservation).toBe(true);
+      expect(provider.submissionReservationWindowMs).toBe(6000);
 
       expect(requests).toEqual([
         {
@@ -131,6 +136,8 @@ describe('sms provider selection', () => {
         status: 'SENT',
         providerMessageId: 'arkesel-message-1',
       });
+      expect(provider.requiresLocalSubmissionReservation).toBe(true);
+      expect(provider.submissionReservationWindowMs).toBe(6000);
       expect(requests).toEqual([
         {
           method: 'POST',
@@ -184,6 +191,8 @@ describe('sms provider selection', () => {
         status: 'SENT',
         providerMessageId: 'at-message-1',
       });
+      expect(provider.requiresLocalSubmissionReservation).toBe(true);
+      expect(provider.submissionReservationWindowMs).toBe(6000);
 
       const [url, init] = fetchSpy.mock.calls[0] ?? [];
       expect(url).toBe('https://api.example.test/version1/messaging');
@@ -308,7 +317,11 @@ describe('sms provider selection', () => {
         await expect(provider.send(smsInput())).resolves.toMatchObject({
           status: 'FAILED',
           failureCategory,
-          errorMessage: `Africa's Talking rejected SMS with status ${statusCode}`,
+          errorMessage:
+            statusCode >= 500
+              ? `Africa's Talking outcome is unknown with status ${statusCode}; verify provider history before retry`
+              : `Africa's Talking rejected SMS with status ${statusCode}`,
+          ...(statusCode >= 500 ? { outcomeUnknown: true } : {}),
         });
       } finally {
         fetchSpy.mockRestore();
@@ -332,6 +345,7 @@ describe('sms provider selection', () => {
       expect(result).toMatchObject({
         status: 'FAILED',
         failureCategory: 'terminal',
+        outcomeUnknown: true,
       });
       expect(result.errorMessage).toContain(
         'verify provider history before retry',
@@ -391,6 +405,7 @@ describe('sms provider selection', () => {
       await expect(provider.send(smsInput())).resolves.toMatchObject({
         status: 'FAILED',
         failureCategory: 'terminal',
+        outcomeUnknown: true,
       });
     } finally {
       fetchSpy.mockRestore();
@@ -679,6 +694,29 @@ describe('sms provider selection', () => {
     });
   });
 
+  it('marks a malformed Arkesel success response outcome unknown', async () => {
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response('not-json', { status: 200 }));
+    const provider = new ArkeselSmsProvider({
+      baseUrl: 'https://arkesel.example.test/api/v2',
+      apiKey: 'arkesel-key',
+      senderId: 'ShopCity',
+      timeoutMs: 1000,
+      sandbox: true,
+    });
+
+    try {
+      await expect(provider.send(smsInput())).resolves.toMatchObject({
+        status: 'FAILED',
+        failureCategory: 'terminal',
+        outcomeUnknown: true,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('fails closed when Arkesel accepts a send without a trackable ID', async () => {
     const server = await startSmsServer(() => ({
       statusCode: 200,
@@ -701,6 +739,7 @@ describe('sms provider selection', () => {
         errorMessage:
           'Arkesel accepted the send without a trackable message ID; verify provider history before retry',
         failureCategory: 'terminal',
+        outcomeUnknown: true,
       });
     } finally {
       await server.close();
@@ -729,6 +768,7 @@ describe('sms provider selection', () => {
         errorMessage:
           'Arkesel accepted the send without a trackable message ID; verify provider history before retry',
         failureCategory: 'terminal',
+        outcomeUnknown: true,
       });
     } finally {
       await server.close();
@@ -1168,6 +1208,149 @@ describe('sms provider selection', () => {
     fetchSpy.mockRestore();
   });
 
+  it.each(['SERVER_ERROR', 'TEMPORARY_ERROR'])(
+    'marks eBulkSMS %s responses outcome-unknown and terminal',
+    async (status) => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        json: jest.fn().mockResolvedValue({ response: { status } }),
+      } as unknown as Response);
+      try {
+        await expect(
+          newEbulkSmsProvider().send(smsInput()),
+        ).resolves.toMatchObject({
+          status: 'FAILED',
+          failureCategory: 'terminal',
+          outcomeUnknown: true,
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { name: 'eBulkSMS', create: () => newEbulkSmsProvider() },
+    {
+      name: 'Arkesel',
+      create: () =>
+        new ArkeselSmsProvider({
+          baseUrl: 'https://arkesel.example.test/api/v2',
+          apiKey: 'arkesel-test-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1000,
+          sandbox: true,
+        }),
+    },
+    {
+      name: "Africa's Talking",
+      create: () =>
+        new AfricaTalkingSmsProvider({
+          endpoint: 'https://africastalking.example.test/messaging',
+          username: 'shopcity',
+          apiKey: 'africastalking-test-key',
+          timeoutMs: 1000,
+        }),
+    },
+  ])(
+    '$name classifies HTTP 5xx as ambiguous and terminal',
+    async ({ create }) => {
+      const fetchSpy = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 503 }));
+      try {
+        await expect(create().send(smsInput())).resolves.toMatchObject({
+          status: 'FAILED',
+          failureCategory: 'terminal',
+          outcomeUnknown: true,
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { name: 'eBulkSMS', create: () => newEbulkSmsProvider() },
+    {
+      name: 'Arkesel',
+      create: () =>
+        new ArkeselSmsProvider({
+          baseUrl: 'https://arkesel.example.test/api/v2',
+          apiKey: 'arkesel-test-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1000,
+          sandbox: true,
+        }),
+    },
+    {
+      name: "Africa's Talking",
+      create: () =>
+        new AfricaTalkingSmsProvider({
+          endpoint: 'https://africastalking.example.test/messaging',
+          username: 'shopcity',
+          apiKey: 'africastalking-test-key',
+          timeoutMs: 1000,
+        }),
+    },
+  ])(
+    '$name preserves the explicit HTTP 429 retry category',
+    async ({ create }) => {
+      const fetchSpy = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response('', { status: 429 }));
+      try {
+        await expect(create().send(smsInput())).resolves.toMatchObject({
+          status: 'FAILED',
+          failureCategory: 'retryable',
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  it.each([
+    { name: 'eBulkSMS', create: () => newEbulkSmsProvider() },
+    {
+      name: 'Arkesel',
+      create: () =>
+        new ArkeselSmsProvider({
+          baseUrl: 'https://arkesel.example.test/api/v2',
+          apiKey: 'arkesel-test-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1000,
+          sandbox: true,
+        }),
+    },
+    {
+      name: "Africa's Talking",
+      create: () =>
+        new AfricaTalkingSmsProvider({
+          endpoint: 'https://africastalking.example.test/messaging',
+          username: 'shopcity',
+          apiKey: 'africastalking-test-key',
+          timeoutMs: 1000,
+        }),
+    },
+  ])(
+    '$name keeps transport failures non-retryable and ambiguous',
+    async ({ create }) => {
+      const fetchSpy = jest
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new TypeError('synthetic transport failure'));
+      try {
+        await expect(create().send(smsInput())).resolves.toMatchObject({
+          status: 'FAILED',
+          failureCategory: 'terminal',
+          outcomeUnknown: true,
+        });
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
   it('keeps provider calls disabled in production without using credentials', async () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
     const provider = createSmsProvider({
@@ -1400,6 +1583,27 @@ describe('sms provider selection', () => {
     );
   });
 
+  it('classifies invalid configuration with a safe diagnostic', () => {
+    let failure: unknown;
+    try {
+      createSmsProvider({
+        ...baseEnv(),
+        SMS_PROVIDER_MODE: 'real',
+        SMS_PROVIDER_USERNAME: 'must-not-appear',
+        SMS_PROVIDER_API_KEY: 'must-not-appear-either',
+        SMS_PROVIDER_SENDER_ID: 'ShopCity',
+      });
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(SmsProviderConfigurationError);
+    expect((failure as SmsProviderConfigurationError).safeDiagnostic).toContain(
+      'SMS_PROVIDER_URL',
+    );
+    expect((failure as Error).message).not.toContain('must-not-appear');
+  });
+
   it('requires eBulkSMS credentials for real mode', () => {
     expect(() =>
       createSmsProvider({
@@ -1413,7 +1617,7 @@ describe('sms provider selection', () => {
     );
   });
 
-  it('marks slow provider calls as retryable failures', async () => {
+  it('marks slow provider calls as outcome unknown instead of retryable', async () => {
     jest.useFakeTimers();
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(
       (_input, init?: RequestInit): Promise<Response> =>
@@ -1430,14 +1634,15 @@ describe('sms provider selection', () => {
 
     await expect(sendPromise).resolves.toMatchObject({
       status: 'FAILED',
-      failureCategory: 'retryable',
+      failureCategory: 'terminal',
+      outcomeUnknown: true,
     });
 
     fetchSpy.mockRestore();
     jest.useRealTimers();
   });
 
-  it('marks stalled provider response bodies as retryable failures', async () => {
+  it('marks stalled provider response bodies as outcome unknown instead of retryable', async () => {
     jest.useFakeTimers();
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
@@ -1452,14 +1657,15 @@ describe('sms provider selection', () => {
 
     await expect(sendPromise).resolves.toMatchObject({
       status: 'FAILED',
-      failureCategory: 'retryable',
+      failureCategory: 'terminal',
+      outcomeUnknown: true,
     });
 
     fetchSpy.mockRestore();
     jest.useRealTimers();
   });
 
-  it('rejects invalid eBulkSMS response bodies as terminal failures', async () => {
+  it('rejects invalid eBulkSMS response bodies as outcome unknown', async () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
       json: jest.fn().mockResolvedValue({
@@ -1474,6 +1680,7 @@ describe('sms provider selection', () => {
       {
         status: 'FAILED',
         failureCategory: 'terminal',
+        outcomeUnknown: true,
       },
     );
 

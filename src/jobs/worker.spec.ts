@@ -18,7 +18,7 @@ describe('bootstrapWorker', () => {
 
     expect(() =>
       bootstrapWorker('redis://127.0.0.1:6379', {
-        processOutboxEvent: jest.fn(),
+        processOutboxEvent: jest.fn().mockResolvedValue(0),
       }),
     ).toThrow('sms provider failed');
     expect(PrismaService).not.toHaveBeenCalled();

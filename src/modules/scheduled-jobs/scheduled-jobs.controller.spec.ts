@@ -14,6 +14,7 @@ const SCHEDULED_FLOWS = [
   'F8',
   'F9',
   'F10',
+  'F11',
 ] as const;
 
 describe('ScheduledJobsController', () => {

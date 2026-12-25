@@ -5,6 +5,7 @@ import {
   customersControllerCreateCustomerV1,
   customersControllerUpdateCustomerV1,
   type CreateCustomerDto,
+  type CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem,
   type UpdateCustomerDto,
 } from '../../lib/api/generated-client';
 import { createApiRequest } from '../../lib/api/request';
@@ -17,6 +18,9 @@ export type CustomerRegistrationFormState = {
   isStaff: boolean;
   loyaltyConsent: boolean;
   marketingOptIn: boolean;
+  notificationChoice?: 'SMS' | 'WHATSAPP' | 'EMAIL' | 'NOT_SELECTED' | null;
+  whatsappConsent?: boolean;
+  smsFallbackNotificationTypes?: CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem[];
 };
 
 type RegistrationMode = 'create' | 'update';
@@ -28,6 +32,7 @@ type CustomerRegistrationControllerProps = {
   setSelectedId: (id: string | null) => void;
   search: () => Promise<void>;
   reloadSelectedCustomer: () => Promise<void>;
+  notificationCaptureEnabled?: boolean;
 };
 
 export function useCustomerRegistrationController({
@@ -37,14 +42,18 @@ export function useCustomerRegistrationController({
   setSelectedId,
   search,
   reloadSelectedCustomer,
+  notificationCaptureEnabled = false,
 }: CustomerRegistrationControllerProps) {
   const [message, setMessage] = useState(
     'Register a customer or select one to edit their profile.',
   );
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const createIdempotencyKey = useRef<string | null>(null);
+  const createIdempotencyFingerprint = useRef<string | null>(null);
 
   async function saveCustomer(mode: RegistrationMode) {
+    if (busyRef.current) return;
     const basePayload = {
       fullName: form.fullName.trim(),
       phone: form.phone.trim(),
@@ -69,6 +78,39 @@ export function useCustomerRegistrationController({
       return;
     }
 
+    const smsFallbackNotificationTypes =
+      form.smsFallbackNotificationTypes ?? [];
+    const createPayload = {
+      ...basePayload,
+      cardSerialNumber: form.cardSerialNumber.trim(),
+      loyaltyConsent: form.loyaltyConsent === true,
+      marketingOptIn: form.marketingOptIn === true,
+      ...(notificationCaptureEnabled && form.notificationChoice
+        ? {
+            notificationRegistration: {
+              choice: form.notificationChoice,
+              ...(form.notificationChoice === 'WHATSAPP'
+                ? {
+                    whatsappConsent: form.whatsappConsent === true,
+                    ...(smsFallbackNotificationTypes.length
+                      ? { smsFallbackNotificationTypes }
+                      : {}),
+                  }
+                : {}),
+            },
+          }
+        : {}),
+    };
+    const createFingerprint = JSON.stringify(createPayload);
+    if (
+      mode === 'create' &&
+      createIdempotencyFingerprint.current !== createFingerprint
+    ) {
+      createIdempotencyFingerprint.current = createFingerprint;
+      createIdempotencyKey.current = null;
+    }
+
+    busyRef.current = true;
     setBusy(true);
     setMessage(
       mode === 'create' ? 'Registering customer…' : 'Saving customer profile…',
@@ -77,12 +119,7 @@ export function useCustomerRegistrationController({
       const response =
         mode === 'create'
           ? await customersControllerCreateCustomerV1(
-              {
-                ...basePayload,
-                cardSerialNumber: form.cardSerialNumber.trim(),
-                loyaltyConsent: form.loyaltyConsent === true,
-                marketingOptIn: form.marketingOptIn === true,
-              } satisfies CreateCustomerDto,
+              createPayload satisfies CreateCustomerDto,
               createApiRequest({
                 csrf: true,
                 idempotencyKey:
@@ -101,7 +138,11 @@ export function useCustomerRegistrationController({
       const successStatus = mode === 'create' ? 201 : 200;
       if (response.status !== successStatus) {
         setMessage(
-          `${mode === 'create' ? 'Registration' : 'Profile update'} unavailable (${response.status}).`,
+          response.status === 503 &&
+            mode === 'create' &&
+            form.notificationChoice
+            ? 'Notification capture is unavailable; customer registration was not saved. Clear the notification choice to continue without it.'
+            : `${mode === 'create' ? 'Registration' : 'Profile update'} unavailable (${response.status}).`,
         );
         return;
       }
@@ -112,15 +153,19 @@ export function useCustomerRegistrationController({
       );
       if (mode === 'create') {
         createIdempotencyKey.current = null;
+        createIdempotencyFingerprint.current = null;
         if (record.id) setSelectedId(record.id);
       }
       await search();
       if (mode === 'update') await reloadSelectedCustomer();
     } catch {
       setMessage(
-        `${mode === 'create' ? 'Registration' : 'Profile update'} unavailable.`,
+        mode === 'create'
+          ? 'Registration did not return confirmation. Keep the details unchanged and retry to resolve the result safely.'
+          : 'Profile update unavailable.',
       );
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }

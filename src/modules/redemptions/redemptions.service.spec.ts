@@ -104,6 +104,51 @@ describe('RedemptionsService', () => {
     expect(tx.smsMessage.create).not.toHaveBeenCalled();
   });
 
+  it('uses the channel-neutral route instead of SMS dispatch when P3-D is enabled', async () => {
+    const tx = transactionClient();
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
+    const service = serviceWith({
+      transaction: jest.fn((callback: (client: typeof tx) => unknown) =>
+        callback(tx),
+      ),
+      producerRoutingService,
+    });
+
+    const response = await service.redeem(
+      'tenant-1',
+      authContext(),
+      'idem-p3d-redemption',
+      {
+        cardSerialNumber: 'CARD-1',
+        posReceiptNumber: 'POS-P3D-REDEEM',
+        basketAmountKobo: 30_000,
+        requestedRedemptionKobo: 1_000,
+        occurredAt: REQUEST_OCCURRED_AT,
+      },
+    );
+
+    expect(response.state).toBe('CONFIRMED');
+    expect(response.smsStatus).toBeNull();
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    expect(
+      tx.outboxEvent.create.mock.calls.some(
+        ([args]) => args.data.eventType === 'sms.send',
+      ),
+    ).toBe(false);
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'redemption-confirmed',
+        occurrenceId: 'redemption-1',
+      }),
+    );
+  });
+
   it('normalizes redemption card serials before lookup', async () => {
     const tx = transactionClient();
     const transaction = jest.fn((callback: (client: typeof tx) => unknown) =>
@@ -465,12 +510,17 @@ function serviceWith({
   replayRequestHash,
   activeBalanceKobo = 100_000n,
   config,
+  producerRoutingService,
 }: {
   transaction: jest.Mock;
   replay?: unknown;
   replayRequestHash?: string;
   activeBalanceKobo?: bigint;
   config?: { get: (key: string) => unknown };
+  producerRoutingService?: {
+    enabled: boolean;
+    routeInTransaction: jest.Mock;
+  };
 }) {
   const effectiveConfig = config ?? configService();
   const prisma = {
@@ -508,6 +558,7 @@ function serviceWith({
     new RedemptionPolicyService(effectiveConfig as never),
     { recordWithClient: jest.fn().mockResolvedValue(undefined) } as never,
     effectiveConfig as never,
+    producerRoutingService as never,
   );
 }
 

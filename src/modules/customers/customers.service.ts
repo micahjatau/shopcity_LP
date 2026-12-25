@@ -3,7 +3,11 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
   NotFoundException,
+  Optional,
+  Inject,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import {
   CardStatus,
@@ -21,6 +25,7 @@ import {
   UserRole,
 } from '@prisma/client';
 import { createHash } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
 import { ActiveBalanceService } from '../../common/balance/active-balance.service';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -28,6 +33,27 @@ import { AuthContext } from '../../common/auth/session.types';
 import { DomainHttpException } from '../../common/errors/domain.exception';
 import { normalizePhoneToE164 } from '../../common/phone';
 import { normalizeCardSerial } from '../../common/card-identity';
+import {
+  CustomerNotificationPreferenceService,
+  type CustomerNotificationChoice,
+  type InitialNotificationRegistration,
+  type PreferenceOperationResult,
+  type WhatsAppAuthorizationEvidenceReferences,
+} from '../../common/notifications/customer-notification-preference.service';
+import {
+  CUSTOMER_REGISTRATION_NOTIFICATION_CAPTURE,
+  CUSTOMER_REGISTRATION_NOTIFICATION_TYPES,
+  type CustomerRegistrationNotificationEvidenceCapture,
+  type CustomerRegistrationNotificationIntent,
+} from './customer-registration-notification-capture';
+import {
+  CUSTOMER_WHATSAPP_WITHDRAWAL_EVIDENCE_CAPTURE,
+  type CustomerWhatsAppWithdrawalEvidenceCapture,
+} from './customer-whatsapp-withdrawal-capture';
+import {
+  CUSTOMER_NOTIFICATION_PREFERENCE_CAPTURE,
+  type CustomerNotificationPreferenceEvidenceCapture,
+} from './customer-notification-preference-capture';
 import {
   CursorPageRequest,
   decodeCursor,
@@ -60,6 +86,19 @@ export class CustomersService {
     private readonly activeBalanceService: ActiveBalanceService = new ActiveBalanceService(
       prismaService,
     ),
+    @Optional()
+    private readonly notificationPreferenceService?: CustomerNotificationPreferenceService,
+    @Optional()
+    private readonly configService?: ConfigService,
+    @Optional()
+    @Inject(CUSTOMER_REGISTRATION_NOTIFICATION_CAPTURE)
+    private readonly registrationNotificationEvidenceCapture?: CustomerRegistrationNotificationEvidenceCapture,
+    @Optional()
+    @Inject(CUSTOMER_WHATSAPP_WITHDRAWAL_EVIDENCE_CAPTURE)
+    private readonly whatsappWithdrawalEvidenceCapture?: CustomerWhatsAppWithdrawalEvidenceCapture,
+    @Optional()
+    @Inject(CUSTOMER_NOTIFICATION_PREFERENCE_CAPTURE)
+    private readonly customerPreferenceEvidenceCapture?: CustomerNotificationPreferenceEvidenceCapture,
   ) {}
 
   async listCustomers(tenantId: string, query?: string): Promise<Customer[]>;
@@ -884,6 +923,260 @@ export class CustomersService {
     });
   }
 
+  async getCustomerNotificationPreferences(
+    actor: AuthContext,
+    customerId: string,
+  ) {
+    const notificationPreferenceService =
+      this.requireNotificationPreferenceService();
+    const preferences =
+      await notificationPreferenceService.getNotificationPreferences(
+        actor,
+        customerId,
+      );
+    const preferenceCaptureAvailable = this.isCustomerPreferenceCaptureReady();
+    return {
+      preference: preferences.preference,
+      whatsappConsent: preferences.whatsappConsent,
+      whatsappWithdrawalAvailable:
+        preferences.whatsappConsent.status === 'ACTIVE' &&
+        preferences.whatsappConsent.authorized === true &&
+        typeof preferences.whatsappConsent.currentEventId === 'string' &&
+        this.isWhatsAppWithdrawalCaptureReady(),
+      customerPreferenceCaptureAvailable: preferenceCaptureAvailable,
+      existingCustomerEnrollmentAvailable:
+        preferenceCaptureAvailable && !preferences.preference?.currentEventId,
+      whatsappReenrollmentAvailable:
+        preferenceCaptureAvailable &&
+        ['WITHDRAWN', 'SUPERSEDED'].includes(
+          preferences.whatsappConsent.status,
+        ) &&
+        typeof preferences.whatsappConsent.currentEventId === 'string',
+    };
+  }
+
+  async enrollExistingCustomerNotificationPreference(
+    actor: AuthContext,
+    customerId: string,
+    choice: CustomerNotificationChoice,
+  ): Promise<PreferenceOperationResult> {
+    const preferenceService = this.requireNotificationPreferenceService();
+    const preferences = await preferenceService.getNotificationPreferences(
+      actor,
+      customerId,
+    );
+    if (preferences.preference?.currentEventId) {
+      return {
+        status: 'ALREADY_APPLIED',
+        preferenceChannel: preferences.preference.channel,
+        consentStatus: preferences.whatsappConsent.status,
+        ...(preferences.whatsappConsent.currentEventId
+          ? { consentEventId: preferences.whatsappConsent.currentEventId }
+          : {}),
+        reconciliationRequiredCount: 0,
+      };
+    }
+    const capture = this.requireCustomerPreferenceCapture();
+    const evidence = await capture.capturePreferenceEvidence({
+      authContext: actor,
+      customerId,
+      choice,
+      requiresWhatsAppConsentCapture: choice === 'WHATSAPP',
+      expectedCurrentPreferenceEventId: null,
+    });
+    return preferenceService.enrollExistingCustomerOnce(actor, customerId, {
+      choice,
+      preferenceEvidenceReference: evidence.preferenceEvidenceReference,
+      ...(choice === 'WHATSAPP' && evidence.whatsappConsentEvidenceReference
+        ? {
+            whatsappConsentEvidenceReference:
+              evidence.whatsappConsentEvidenceReference,
+          }
+        : {}),
+    });
+  }
+
+  async updateCustomerNotificationPreference(
+    actor: AuthContext,
+    customerId: string,
+    expectedCurrentEventId: string | null,
+    choice: CustomerNotificationChoice,
+  ): Promise<PreferenceOperationResult> {
+    const capture = this.requireCustomerPreferenceCapture();
+    const preferenceService = this.requireNotificationPreferenceService();
+    const current = await preferenceService.getNotificationPreferences(
+      actor,
+      customerId,
+    );
+    if (
+      (current.preference?.currentEventId ?? null) !== expectedCurrentEventId
+    ) {
+      throw new ConflictException(
+        'Customer notification preference changed; refresh before saving',
+      );
+    }
+    const evidence = await capture.capturePreferenceEvidence({
+      authContext: actor,
+      customerId,
+      choice,
+      requiresWhatsAppConsentCapture: choice === 'WHATSAPP',
+      expectedCurrentPreferenceEventId: expectedCurrentEventId,
+    });
+    return preferenceService.updateNotificationPreference(
+      actor,
+      customerId,
+      expectedCurrentEventId,
+      {
+        choice,
+        preferenceEvidenceReference: evidence.preferenceEvidenceReference,
+        ...(choice === 'WHATSAPP' && evidence.whatsappConsentEvidenceReference
+          ? {
+              whatsappConsentEvidenceReference:
+                evidence.whatsappConsentEvidenceReference,
+            }
+          : {}),
+      },
+    );
+  }
+
+  async reenrollCustomerWhatsAppConsent(
+    actor: AuthContext,
+    customerId: string,
+    expectedCurrentEventId: string,
+  ): Promise<PreferenceOperationResult> {
+    const capture = this.requireCustomerPreferenceCapture();
+    const preferenceService = this.requireNotificationPreferenceService();
+    const current = await preferenceService.getNotificationPreferences(
+      actor,
+      customerId,
+    );
+    if (
+      !['WITHDRAWN', 'SUPERSEDED'].includes(current.whatsappConsent.status) ||
+      current.whatsappConsent.currentEventId !== expectedCurrentEventId
+    ) {
+      throw new ConflictException(
+        'WhatsApp consent changed; refresh before formal re-enrollment',
+      );
+    }
+    const evidence: WhatsAppAuthorizationEvidenceReferences =
+      await capture.captureWhatsAppReenrollmentEvidence({
+        authContext: actor,
+        customerId,
+        expectedCurrentConsentEventId: expectedCurrentEventId,
+      });
+    return preferenceService.reenrollWhatsAppConsent(
+      actor,
+      customerId,
+      expectedCurrentEventId,
+      evidence,
+    );
+  }
+
+  async withdrawWhatsAppConsent(
+    actor: AuthContext,
+    customerId: string,
+    expectedCurrentEventId: string,
+  ): Promise<PreferenceOperationResult> {
+    const notificationPreferenceService =
+      this.requireNotificationPreferenceService();
+    const current =
+      await notificationPreferenceService.getNotificationPreferences(
+        actor,
+        customerId,
+      );
+    if (current.whatsappConsent.status === 'WITHDRAWN') {
+      return notificationPreferenceService.withdrawWhatsAppConsent(
+        actor,
+        customerId,
+        expectedCurrentEventId,
+        current.whatsappConsent.currentEventId ?? expectedCurrentEventId,
+      );
+    }
+    if (
+      current.whatsappConsent.status !== 'ACTIVE' ||
+      current.whatsappConsent.currentEventId !== expectedCurrentEventId
+    ) {
+      throw new ConflictException(
+        'WhatsApp consent changed; refresh before withdrawal',
+      );
+    }
+    const evidenceCapture = this.whatsappWithdrawalEvidenceCapture;
+    if (!this.isWhatsAppWithdrawalCaptureReady() || !evidenceCapture) {
+      throw new ServiceUnavailableException(
+        'WhatsApp withdrawal evidence capture is unavailable',
+      );
+    }
+    const evidenceReference = await evidenceCapture.capture({
+      authContext: actor,
+      customerId,
+      expectedCurrentEventId,
+    });
+    if (typeof evidenceReference !== 'string' || !evidenceReference.trim()) {
+      throw new ServiceUnavailableException(
+        'WhatsApp withdrawal evidence capture did not return verified evidence',
+      );
+    }
+    return notificationPreferenceService.withdrawWhatsAppConsent(
+      actor,
+      customerId,
+      expectedCurrentEventId,
+      evidenceReference,
+    );
+  }
+
+  registrationNotificationCaptureStatus(): {
+    registrationNotificationCaptureAvailable: boolean;
+  } {
+    return {
+      registrationNotificationCaptureAvailable:
+        this.configService?.get<boolean>(
+          'P4B_STAFF_REGISTRATION_CAPTURE_ENABLED',
+        ) === true &&
+        this.registrationNotificationEvidenceCapture?.isReady() === true &&
+        this.notificationPreferenceService !== undefined,
+    };
+  }
+
+  private requireNotificationPreferenceService(): CustomerNotificationPreferenceService {
+    if (!this.notificationPreferenceService) {
+      throw new ServiceUnavailableException(
+        'Customer notification preference service is unavailable',
+      );
+    }
+    return this.notificationPreferenceService;
+  }
+
+  private requireCustomerPreferenceCapture(): CustomerNotificationPreferenceEvidenceCapture {
+    if (!this.isCustomerPreferenceCaptureReady()) {
+      throw new ServiceUnavailableException(
+        'Customer preference evidence capture is unavailable',
+      );
+    }
+    return this.customerPreferenceEvidenceCapture!;
+  }
+
+  private isCustomerPreferenceCaptureReady(): boolean {
+    try {
+      return (
+        this.configService?.get<boolean>(
+          'P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED',
+        ) === true &&
+        this.customerPreferenceEvidenceCapture?.isReady() === true &&
+        this.notificationPreferenceService !== undefined
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private isWhatsAppWithdrawalCaptureReady(): boolean {
+    try {
+      return this.whatsappWithdrawalEvidenceCapture?.isReady() === true;
+    } catch {
+      return false;
+    }
+  }
+
   async createCustomer(
     tenantId: string,
     actor: AuthContext,
@@ -896,6 +1189,7 @@ export class CustomersService {
       branchId?: string;
       loyaltyConsent: boolean;
       marketingOptIn: boolean;
+      notificationRegistration?: CustomerRegistrationNotificationIntent;
     },
     idempotencyKey: string | undefined,
   ) {
@@ -922,6 +1216,17 @@ export class CustomersService {
     }
     if (existingIdempotency) {
       throw new ConflictException('Idempotency key is still being processed');
+    }
+    if (data.notificationRegistration) {
+      if (
+        !this.registrationNotificationCaptureStatus()
+          .registrationNotificationCaptureAvailable
+      ) {
+        throw new ServiceUnavailableException(
+          'Customer notification preference capture is unavailable',
+        );
+      }
+      this.assertRegistrationNotificationIntent(data.notificationRegistration);
     }
 
     const phoneE164 = normalizePhoneToE164(data.phone);
@@ -1025,6 +1330,42 @@ export class CustomersService {
         select: { id: true, barcodeValue: true, status: true },
       });
 
+      let notificationRegistrationResult:
+        | Awaited<
+            ReturnType<
+              CustomerNotificationPreferenceService['registerInitialNotificationPreferencesInTransaction']
+            >
+          >
+        | undefined;
+      if (data.notificationRegistration) {
+        const evidenceCapture = this.registrationNotificationEvidenceCapture;
+        const notificationPreferenceService =
+          this.notificationPreferenceService;
+        if (!evidenceCapture?.isReady() || !notificationPreferenceService) {
+          throw new ServiceUnavailableException(
+            'Customer notification preference capture is unavailable',
+          );
+        }
+        const evidenceInput = await evidenceCapture.capture({
+          authContext: actor,
+          tenantId,
+          customerId: customer.id,
+          recipientPhoneE164: phoneE164,
+          intent: data.notificationRegistration,
+        });
+        this.assertCapturedEvidenceMatchesIntent(
+          data.notificationRegistration,
+          evidenceInput,
+        );
+        notificationRegistrationResult =
+          await notificationPreferenceService.registerInitialNotificationPreferencesInTransaction(
+            prisma,
+            actor,
+            customer.id,
+            evidenceInput,
+          );
+      }
+
       await this.auditService.recordWithClient(prisma, {
         tenantId,
         actorId: actor.user.id,
@@ -1049,6 +1390,9 @@ export class CustomersService {
           serialNumber: card.barcodeValue,
           status: card.status,
         },
+        ...(notificationRegistrationResult
+          ? { notificationRegistration: notificationRegistrationResult }
+          : {}),
       };
 
       await prisma.idempotencyRecord.update({
@@ -1062,12 +1406,70 @@ export class CustomersService {
         },
         data: {
           status: IdempotencyRecordStatus.COMPLETED,
-          responseJson: response,
+          responseJson: response as unknown as Prisma.InputJsonValue,
         },
       });
 
       return response;
     });
+  }
+
+  private assertCapturedEvidenceMatchesIntent(
+    intent: CustomerRegistrationNotificationIntent,
+    evidence: InitialNotificationRegistration,
+  ): void {
+    const expectedFallbackTypes = new Set(
+      intent.smsFallbackNotificationTypes ?? [],
+    );
+    const capturedFallbackTypes = new Set(
+      Object.keys(evidence.smsFallbackEvidence ?? {}),
+    );
+    if (
+      evidence.choice !== intent.choice ||
+      expectedFallbackTypes.size !== capturedFallbackTypes.size ||
+      [...expectedFallbackTypes].some(
+        (notificationType) => !capturedFallbackTypes.has(notificationType),
+      ) ||
+      (intent.choice === 'WHATSAPP' &&
+        (!intent.whatsappConsent ||
+          !evidence.whatsappConsentEvidenceReference)) ||
+      (intent.choice !== 'WHATSAPP' &&
+        Boolean(evidence.whatsappConsentEvidenceReference))
+    ) {
+      throw new ForbiddenException(
+        'Verified evidence must exactly match the customer registration intent',
+      );
+    }
+  }
+
+  private assertRegistrationNotificationIntent(
+    intent: CustomerRegistrationNotificationIntent,
+  ): void {
+    if (intent.choice === 'WHATSAPP' && intent.whatsappConsent !== true) {
+      throw new BadRequestException(
+        'Explicit WhatsApp consent is required for a WhatsApp preference',
+      );
+    }
+    if (intent.choice !== 'WHATSAPP' && intent.whatsappConsent === true) {
+      throw new BadRequestException(
+        'WhatsApp consent requires a WhatsApp preference choice',
+      );
+    }
+    const fallbackTypes = intent.smsFallbackNotificationTypes ?? [];
+    if (
+      (fallbackTypes.length > 0 && intent.choice !== 'WHATSAPP') ||
+      new Set(fallbackTypes).size !== fallbackTypes.length ||
+      fallbackTypes.some(
+        (notificationType) =>
+          !CUSTOMER_REGISTRATION_NOTIFICATION_TYPES.includes(
+            notificationType as (typeof CUSTOMER_REGISTRATION_NOTIFICATION_TYPES)[number],
+          ),
+      )
+    ) {
+      throw new BadRequestException(
+        'SMS fallback requires separate authorization for valid notification types',
+      );
+    }
   }
 
   async updateCustomer(
@@ -1137,6 +1539,16 @@ export class CustomersService {
     }
 
     return this.prismaService.$transaction(async (prisma) => {
+      const lockedPhone = await prisma.$queryRaw<Array<{ phoneE164: string }>>`
+        SELECT "phoneE164" FROM "Customer"
+        WHERE "tenantId" = ${tenantId} AND "id" = ${id}
+        FOR UPDATE
+      `;
+      if (!lockedPhone[0]) throw new NotFoundException('Customer not found');
+      const recipientChanged = Boolean(
+        data.phone && lockedPhone[0].phoneE164 !== phoneE164,
+      );
+
       await prisma.idempotencyRecord.create({
         data: {
           tenantId,
@@ -1169,6 +1581,19 @@ export class CustomersService {
         entityId: updated.id,
         metadata: data,
       });
+
+      if (recipientChanged) {
+        if (!this.notificationPreferenceService) {
+          throw new InternalServerErrorException(
+            'Recipient invalidation service is unavailable',
+          );
+        }
+        await this.notificationPreferenceService.invalidateRecipientBindingInTransaction(
+          prisma,
+          actor,
+          updated.id,
+        );
+      }
 
       await prisma.idempotencyRecord.update({
         where: {

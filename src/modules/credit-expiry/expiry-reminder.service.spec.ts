@@ -58,6 +58,85 @@ describe('ExpiryReminderService', () => {
     expect(tx.creditExpiryReminder.create).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the enabled P3-C path non-dispatchable and records a stable route link', async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            remainingAmountKobo: 1500n,
+            expiresAt: new Date('2027-08-01T08:00:00.000Z'),
+          },
+        ])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      outboxEvent: { create: jest.fn() },
+      smsMessage: { create: jest.fn() },
+      creditExpiryReminder: { create: jest.fn() },
+    };
+    const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([
+        {
+          tenantId: 'tenant-1',
+          customerId: 'customer-1',
+          phoneE164: '+2348000000000',
+        },
+      ]),
+      $transaction: jest
+        .fn()
+        .mockImplementation(
+          async (callback: (client: typeof tx) => Promise<unknown>) =>
+            callback(tx),
+        ),
+    };
+    const submission = {
+      createRouteInTransaction: jest.fn().mockResolvedValue({
+        routeId: 'route-1',
+        reservation: null,
+      }),
+    };
+    const config = {
+      get: jest.fn((key: string) => {
+        if (key === 'P3C_CREDIT_EXPIRY_ROUTING_ENABLED') return true;
+        if (key === 'WHATSAPP_ENABLED') return false;
+        return 'deterministic';
+      }),
+    };
+    const service = new ExpiryReminderService(
+      prisma as never,
+      submission as never,
+      config as never,
+    );
+
+    await expect(
+      service.enqueueDueReminders({
+        now: new Date('2027-07-02T00:00:00.000Z'),
+        reminderDays: 30,
+        batchSize: 10,
+      }),
+    ).resolves.toEqual({ customers: 1, amountKobo: 1500n });
+
+    expect(submission.createRouteInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        occurrenceId: 'credit-expiry-reminder.v1:2027-08-01',
+      }),
+      expect.objectContaining({ action: 'select-preference' }),
+      null,
+      null,
+      expect.any(String),
+      60_000,
+    );
+    expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    expect(tx.creditExpiryReminder.create).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
   it('revalidates candidate totals inside the transaction before persisting reminder evidence', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),

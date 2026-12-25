@@ -218,6 +218,12 @@ export interface EbulkSmsProviderConfig {
 }
 
 export class EbulkSmsProvider implements SmsProvider {
+  readonly requiresLocalSubmissionReservation = true;
+
+  get submissionReservationWindowMs(): number {
+    return this.config.timeoutMs + 5_000;
+  }
+
   constructor(private readonly config: EbulkSmsProviderConfig) {}
 
   async getDeliveryReport(
@@ -265,10 +271,14 @@ export class EbulkSmsProvider implements SmsProvider {
       });
 
       if (!response.ok) {
+        const outcomeUnknown = response.status >= 500;
         return {
           status: 'FAILED',
-          errorMessage: `eBulkSMS request failed with ${response.status}`,
+          errorMessage: outcomeUnknown
+            ? `eBulkSMS outcome is unknown (HTTP ${response.status}); verify provider history before retry`
+            : `eBulkSMS request failed with ${response.status}`,
           failureCategory: classifyHttpFailure(response.status),
+          ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
         };
       }
 
@@ -284,8 +294,8 @@ export class EbulkSmsProvider implements SmsProvider {
             : error instanceof Error
               ? error.message
               : 'eBulkSMS request failed',
-        failureCategory:
-          error instanceof SmsPayloadError ? 'terminal' : 'retryable',
+        failureCategory: 'terminal',
+        ...(error instanceof SmsPayloadError ? {} : { outcomeUnknown: true }),
       };
     } finally {
       clearTimeout(timeout);
@@ -317,6 +327,12 @@ export interface TermiiSmsProviderConfig {
 }
 
 export class ArkeselSmsProvider implements SmsProvider {
+  readonly requiresLocalSubmissionReservation = true;
+
+  get submissionReservationWindowMs(): number {
+    return this.config.timeoutMs + 5_000;
+  }
+
   constructor(private readonly config: ArkeselSmsProviderConfig) {}
 
   async send(input: SmsSendInput): Promise<SmsSendResult> {
@@ -353,10 +369,14 @@ export class ArkeselSmsProvider implements SmsProvider {
       });
 
       if (!response.ok) {
+        const outcomeUnknown = response.status >= 500;
         return {
           status: 'FAILED',
-          errorMessage: `Arkesel request failed with ${response.status}`,
+          errorMessage: outcomeUnknown
+            ? `Arkesel outcome is unknown (HTTP ${response.status}); verify provider history before retry`
+            : `Arkesel request failed with ${response.status}`,
           failureCategory: classifyHttpFailure(response.status),
+          ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
         };
       }
 
@@ -370,8 +390,8 @@ export class ArkeselSmsProvider implements SmsProvider {
           : error instanceof SmsPayloadError
             ? 'Arkesel request payload is invalid'
             : 'Arkesel request failed',
-        failureCategory:
-          error instanceof SmsPayloadError ? 'terminal' : 'retryable',
+        failureCategory: 'terminal',
+        ...(error instanceof SmsPayloadError ? {} : { outcomeUnknown: true }),
       };
     } finally {
       clearTimeout(timeout);
@@ -413,6 +433,12 @@ export class ArkeselSmsProvider implements SmsProvider {
 }
 
 export class AfricaTalkingSmsProvider implements SmsProvider {
+  readonly requiresLocalSubmissionReservation = true;
+
+  get submissionReservationWindowMs(): number {
+    return this.config.timeoutMs + 5_000;
+  }
+
   constructor(private readonly config: AfricaTalkingSmsProviderConfig) {}
 
   async send(input: SmsSendInput): Promise<SmsSendResult> {
@@ -455,6 +481,7 @@ export class AfricaTalkingSmsProvider implements SmsProvider {
             ? `Africa's Talking outcome is unknown (HTTP ${response.status}); verify provider history before retry`
             : `Africa's Talking request failed with ${response.status}`,
           failureCategory: response.status === 429 ? 'retryable' : 'terminal',
+          ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
         };
       }
 
@@ -472,6 +499,7 @@ export class AfricaTalkingSmsProvider implements SmsProvider {
               ? "Africa's Talking request timed out; verify provider history before retry"
               : "Africa's Talking outcome is unknown; verify provider history before retry",
         failureCategory: 'terminal',
+        ...(error instanceof SmsPayloadError ? {} : { outcomeUnknown: true }),
       };
     } finally {
       clearTimeout(timeout);
@@ -562,7 +590,9 @@ function mapArkeselSmsResponse(
   body: unknown,
   recipient: string,
 ): SmsSendResult {
-  if (readResponseString(body, 'status')?.toLowerCase() !== 'success') {
+  const responseStatus = readResponseString(body, 'status')?.toLowerCase();
+  if (!responseStatus) return invalidProviderResponse();
+  if (responseStatus !== 'success') {
     return {
       status: 'FAILED',
       errorMessage: 'Arkesel returned an unsuccessful response',
@@ -591,6 +621,7 @@ function mapArkeselSmsResponse(
       errorMessage:
         'Arkesel accepted the send without a trackable message ID; verify provider history before retry',
       failureCategory: 'terminal',
+      outcomeUnknown: true,
     };
   }
 
@@ -681,18 +712,24 @@ function mapAfricaTalkingSmsResponse(
     };
   }
 
+  const outcomeUnknown = statusCode >= 500;
   return {
     status: 'FAILED',
-    errorMessage: `Africa's Talking rejected SMS with status ${statusCode}`,
+    errorMessage: outcomeUnknown
+      ? `Africa's Talking outcome is unknown with status ${statusCode}; verify provider history before retry`
+      : `Africa's Talking rejected SMS with status ${statusCode}`,
     failureCategory: 'terminal',
+    ...(outcomeUnknown ? { outcomeUnknown: true } : {}),
   };
 }
 
 function invalidAfricaTalkingResponse(): SmsSendResult {
   return {
     status: 'FAILED',
-    errorMessage: "Africa's Talking returned an invalid response payload",
+    errorMessage:
+      "Africa's Talking returned an invalid response; verify provider history before retry",
     failureCategory: 'terminal',
+    outcomeUnknown: true,
   };
 }
 
@@ -765,11 +802,7 @@ function buildEbulkSmsRequest(
 }
 
 function classifyHttpFailure(status: number): 'retryable' | 'terminal' {
-  if (status === 429 || status >= 500) {
-    return 'retryable';
-  }
-
-  return 'terminal';
+  return status === 429 ? 'retryable' : 'terminal';
 }
 
 async function parseResponseBody(
@@ -840,13 +873,22 @@ function mapEbulkSmsResponse(body: unknown): SmsSendResult {
       };
     case 'INSUFFICIENT_CREDIT':
     case 'RATE_LIMITED':
-    case 'SERVER_ERROR':
-    case 'TEMPORARY_ERROR':
       return {
         status: 'FAILED',
         providerMessageId,
         errorMessage: errorMessage ?? `eBulkSMS returned ${status}`,
         failureCategory: 'retryable',
+      };
+    case 'SERVER_ERROR':
+    case 'TEMPORARY_ERROR':
+      return {
+        status: 'FAILED',
+        providerMessageId,
+        errorMessage:
+          errorMessage ??
+          `eBulkSMS returned ${status}; verify provider history before retry`,
+        failureCategory: 'terminal',
+        outcomeUnknown: true,
       };
     case 'AUTH_FAILURE':
     case 'INVALID_RECIPIENT':
@@ -937,8 +979,10 @@ function readResponseString(value: unknown, key: string): string | undefined {
 function invalidProviderResponse(): SmsSendResult {
   return {
     status: 'FAILED',
-    errorMessage: 'eBulkSMS returned an invalid response payload',
+    errorMessage:
+      'SMS provider returned an invalid response; verify provider history before retry',
     failureCategory: 'terminal',
+    outcomeUnknown: true,
   };
 }
 

@@ -16,6 +16,7 @@ const SCHEDULED_FLOWS: readonly ScheduledFlowId[] = [
   'F8',
   'F9',
   'F10',
+  'F11',
 ];
 
 describe('ScheduledJobsService', () => {
@@ -285,6 +286,9 @@ describe('ScheduledJobsService', () => {
           break;
         case 'F10':
           expect(outbox.processAllBatches).toHaveBeenCalledTimes(1);
+          break;
+        case 'F11':
+          expect(outbox.processBatch).toHaveBeenCalledWith('whatsapp.send');
           break;
       }
     },

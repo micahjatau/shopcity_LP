@@ -1,16 +1,36 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { CustomerRegistrationFlow } from '../components/workflows/customer-registration-flow';
-import { customersControllerCreateCustomerV1 } from '../lib/api/generated-client';
+import {
+  customersControllerCreateCustomerV1,
+  customersControllerRegistrationNotificationCaptureStatusV1,
+} from '../lib/api/generated-client';
 
 jest.mock('../lib/api/generated-client', () => ({
   customersControllerCreateCustomerV1: jest.fn(),
+  customersControllerRegistrationNotificationCaptureStatusV1: jest.fn(),
 }));
 
 describe('CustomerRegistrationFlow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(customersControllerCreateCustomerV1).mockReset();
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockReset()
+      .mockResolvedValue({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: false },
+        },
+      } as never);
   });
+
+  async function renderFlow() {
+    render(<CustomerRegistrationFlow backHref="/supervisor/customers" />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
 
   function fillDetails() {
     fireEvent.change(screen.getByLabelText('Customer full name'), {
@@ -35,8 +55,8 @@ describe('CustomerRegistrationFlow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
   }
 
-  it('requires customer details and required loyalty consent before review or mutation', () => {
-    render(<CustomerRegistrationFlow backHref="/supervisor/customers" />);
+  it('requires customer details and required loyalty consent before review or mutation', async () => {
+    await renderFlow();
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
     expect(screen.getByLabelText('Customer full name')).toBeInvalid();
     expect(screen.getByLabelText('Customer phone')).toBeInvalid();
@@ -54,12 +74,31 @@ describe('CustomerRegistrationFlow', () => {
     expect(customersControllerCreateCustomerV1).not.toHaveBeenCalled();
   });
 
+  it('keeps notification intent absent and registration available when capture is off', async () => {
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-default-off' } },
+    } as never);
+    await renderFlow();
+    expect(
+      screen.queryByText('Synthetic preview only'),
+    ).not.toBeInTheDocument();
+    fillDetails();
+    acceptAndReview();
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+    const request = jest.mocked(customersControllerCreateCustomerV1).mock
+      .calls[0][0];
+    expect(request).not.toHaveProperty('notificationRegistration');
+  });
+
   it('reviews consent choices and submits them to the API', async () => {
     jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
       status: 201,
       data: { data: { id: 'customer-1' } },
     } as never);
-    render(<CustomerRegistrationFlow backHref="/supervisor/customers" />);
+    await renderFlow();
     fillDetails();
     acceptAndReview(true);
 
@@ -81,6 +120,259 @@ describe('CustomerRegistrationFlow', () => {
     );
   });
 
+  it('keeps WhatsApp intent separate from consent and requires both before review', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-whatsapp' } },
+    } as never);
+
+    await renderFlow();
+    fillDetails();
+    await screen.findByText('Synthetic preview only');
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    expect(screen.getByRole('radio', { name: /SMS/ })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /WhatsApp/ })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /Email/ })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /None/ })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: /WhatsApp/ }));
+    expect(
+      screen.getByRole('checkbox', {
+        name: 'Customer separately consents to transactional WhatsApp messages',
+      }),
+    ).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    expect(
+      screen.getByRole('heading', { name: 'Consent' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'requires separate affirmative customer consent',
+    );
+
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Customer separately consents to transactional WhatsApp messages',
+      }),
+    );
+    expect(
+      screen.getByRole('checkbox', { name: 'Earn confirmation' }),
+    ).not.toBeChecked();
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Earn confirmation' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
+    expect(
+      screen.getByText('WhatsApp selected with separate consent intent'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notificationRegistration: {
+          choice: 'WHATSAPP',
+          whatsappConsent: true,
+          smsFallbackNotificationTypes: ['earn-confirmed'],
+        },
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps the form open and reports a fail-closed capture error', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 503,
+      data: { data: {} },
+    } as never);
+    await renderFlow();
+    fillDetails();
+    await screen.findByText('Synthetic preview only');
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /SMS/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Notification capture is unavailable',
+    );
+    expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Registration successful' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('records an explicit refusal without blocking registration', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-declined' } },
+    } as never);
+
+    await renderFlow();
+    fillDetails();
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    fireEvent.click(screen.getByLabelText('Marketing opt-in (optional)'));
+    await screen.findByText('Synthetic preview only');
+    fireEvent.click(
+      screen.getByRole('radio', {
+        name: /None/,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    expect(
+      screen.getByText('None selected; no transactional channel'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketingOptIn: true,
+        notificationRegistration: { choice: 'NOT_SELECTED' },
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('records Email as a preference-only choice without WhatsApp consent or email delivery', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-email-preference' } },
+    } as never);
+
+    await renderFlow();
+    fillDetails();
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    fireEvent.click(screen.getByLabelText('Marketing opt-in (optional)'));
+    await screen.findByText('Synthetic preview only');
+    fireEvent.click(screen.getByRole('radio', { name: /Email/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    expect(
+      screen.getByText('Email selected; delivery is not available'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketingOptIn: true,
+        notificationRegistration: { choice: 'EMAIL' },
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('leaves preference unset when capture is available but the choice is cleared', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-unset' } },
+    } as never);
+
+    await renderFlow();
+    fillDetails();
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    await screen.findByText('Synthetic preview only');
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Clear choice and leave preference unset',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    expect(
+      screen.getByText('Unset; no preference recorded'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        notificationRegistration: expect.anything(),
+      }),
+      expect.anything(),
+    );
+  });
+
+  it('prevents duplicate submission and exposes a pending state', async () => {
+    let resolveRequest!: (value: {
+      status: number;
+      data: { data: { id: string } };
+    }) => void;
+    const pendingResponse = new Promise<{
+      status: number;
+      data: { data: { id: string } };
+    }>((resolve) => {
+      resolveRequest = resolve;
+    });
+    jest
+      .mocked(customersControllerCreateCustomerV1)
+      .mockReturnValueOnce(pendingResponse as never);
+
+    await renderFlow();
+    fillDetails();
+    acceptAndReview();
+    const submit = screen.getByRole('button', { name: 'Register customer' });
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(submit);
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRequest({
+        status: 201,
+        data: { data: { id: 'customer-pending' } },
+      });
+      await pendingResponse;
+    });
+    await screen.findByRole('heading', { name: 'Registration successful' });
+  });
+
   it('preserves one idempotency key across an uncertain retry and never falsely succeeds', async () => {
     jest
       .mocked(customersControllerCreateCustomerV1)
@@ -89,12 +381,14 @@ describe('CustomerRegistrationFlow', () => {
         status: 201,
         data: { data: { id: 'customer-retry' } },
       } as never);
-    render(<CustomerRegistrationFlow backHref="/supervisor/customers" />);
+    await renderFlow();
     fillDetails();
     acceptAndReview();
     fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
     expect(
-      await screen.findByText('Registration unavailable (503).'),
+      await screen.findByText('Registration unavailable (503).', {
+        selector: 'p[role="status"]',
+      }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Registration successful' }),

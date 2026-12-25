@@ -64,6 +64,7 @@ export function buildOpenApiDocument(app: INestApplication) {
       .addTag('offline-sync')
       .addTag('reports')
       .addTag('notifications')
+      .addTag('whatsapp-operations')
       .addTag('Notifications')
       .addTag('fraud')
       .addTag('adjustments')

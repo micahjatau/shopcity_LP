@@ -107,6 +107,56 @@ describe('LoyaltyService earn transaction retries', () => {
     });
   });
 
+  it('uses the channel-neutral earn route instead of dispatch rows when P3-D is enabled', async () => {
+    const tx = transactionClient();
+    const transaction = jest.fn(
+      (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
+    const service = new LoyaltyService(
+      prismaService({ transaction }),
+      auditService(),
+      configService(),
+      undefined,
+      undefined,
+      producerRoutingService as never,
+    );
+
+    const response = await service.earn(
+      'tenant-1',
+      authContext(),
+      'idem-p3d-earn',
+      {
+        posReceiptNumber: 'POS-P3D-EARN',
+        cardSerialNumber: 'CARD-1',
+        purchaseAmountKobo: 1_000,
+        occurredAt: FIXED_OCCURRED_AT,
+      },
+    );
+
+    expect(response.state).toBe('CONFIRMED');
+    expect(response.smsStatus).toBeNull();
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
+    const fraudEventCall = tx.outboxEvent.create.mock
+      .calls[0]?.[0] as unknown as {
+      data: { eventType: string };
+    };
+    expect(fraudEventCall.data.eventType).toBe('fraud.evaluate');
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'earn-confirmed',
+        occurrenceId: 'ledger-1',
+      }),
+    );
+  });
+
   it('surfaces duplicate evidence persistence failure without reporting earn success', async () => {
     const duplicateTx = transactionClient();
     duplicateTx.receipt.findFirst.mockResolvedValue({ id: 'receipt-original' });
@@ -431,7 +481,115 @@ describe('LoyaltyService redemption approvals', () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it('executes REDEEM approval using redemption receipt evidence', async () => {
+  it('routes approval-executed EARN without SMS dispatch when P3-D is enabled', async () => {
+    const earnConfig = {
+      get: (key: string): number | undefined => {
+        if (key === 'DEFAULT_EARN_RATE_BPS') return 200;
+        if (key === 'PURCHASE_FLAG_THRESHOLD_KOBO') return 10_000_000;
+        if (key === 'PURCHASE_APPROVAL_THRESHOLD_KOBO') return 20_000_000;
+        if (key === 'PURCHASE_AMOUNT_CEILING_KOBO') return 100_000_000;
+        return undefined;
+      },
+    };
+    const occurredAt = new Date('2026-07-26T12:00:00.000Z');
+    const receipt = {
+      id: 'receipt-approval-earn',
+      tenantId: 'tenant-1',
+      branchId: 'branch-1',
+      customerId: 'customer-1',
+      cardId: 'card-1',
+      deviceId: 'device-1',
+      purchaseAmountKobo: 25_000_000n,
+      occurredAt,
+      capturedByTenantId: 'tenant-1',
+      capturedBy: 'cashier-1',
+      captureStatus: 'PENDING_APPROVAL',
+      reviewStatus: ReceiptReviewStatus.PENDING,
+      branch: { status: 'ACTIVE' },
+      card: { status: 'ACTIVE' },
+      customer: {
+        status: 'ACTIVE',
+        isStaff: false,
+        phoneE164: '+2348000000000',
+      },
+      device: { status: 'ACTIVE' },
+    };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      approval: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'approval-earn-1',
+          tenantId: 'tenant-1',
+          receiptId: receipt.id,
+          redemptionId: null,
+          targetType: ApprovalTargetType.EARN,
+          status: ApprovalStatus.PENDING,
+          requestedByTenantId: 'tenant-1',
+          requestedBy: 'cashier-1',
+          policyVersion: getEarnApprovalPolicyVersion(earnConfig as never),
+          reasonCode: 'PURCHASE_ABOVE_APPROVAL_THRESHOLD',
+          expiresAt: new Date('2127-07-30T12:00:00.000Z'),
+          receipt,
+          redemption: null,
+        }),
+        updateMany: jest
+          .fn()
+          .mockResolvedValueOnce({ count: 1 })
+          .mockResolvedValueOnce({ count: 1 }),
+      },
+      receipt: { update: jest.fn().mockResolvedValue({}) },
+      loyaltyLedgerEntry: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'earn-ledger-approval-1' }),
+      },
+      creditLot: { create: jest.fn().mockResolvedValue({ id: 'earn-lot-1' }) },
+      outboxEvent: { create: jest.fn() },
+      smsMessage: { create: jest.fn() },
+    };
+    const transaction = jest.fn((callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
+    const service = new LoyaltyService(
+      prismaService({ transaction }),
+      auditService(),
+      earnConfig as never,
+      undefined,
+      undefined,
+      producerRoutingService as never,
+    );
+
+    const response = await service.decideApproval(
+      'tenant-1',
+      supervisorAuthContext(),
+      'approval-earn-1',
+      'APPROVED',
+      'approved by supervisor',
+      'approval-key-earn-p3d',
+    );
+
+    expect(response).toMatchObject({
+      status: ApprovalStatus.EXECUTED,
+      receiptId: receipt.id,
+      ledgerEntryId: 'earn-ledger-approval-1',
+    });
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'earn-confirmed',
+        occurrenceId: 'earn-ledger-approval-1',
+      }),
+    );
+  });
+
+  it('routes REDEEM approval without SMS dispatch when P3-D is enabled', async () => {
     const tx = redemptionApprovalTransactionClient();
     const transaction = jest.fn((callback: (client: typeof tx) => unknown) =>
       callback(tx),
@@ -444,12 +602,17 @@ describe('LoyaltyService redemption approvals', () => {
         expiresAt: new Date('2027-07-26T12:00:00.000Z'),
       },
     ]);
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
     const service = new LoyaltyService(
       prismaService({ transaction }),
       auditService(),
       redemptionConfigService(),
       activeBalanceService(100_000n),
       { allocateDebit } as never,
+      producerRoutingService as never,
     );
 
     const response = await service.decideApproval(
@@ -484,6 +647,22 @@ describe('LoyaltyService redemption approvals', () => {
       }),
     );
     expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    const outboxCalls = tx.outboxEvent.create.mock.calls as unknown as Array<
+      [{ data: { eventType: string } }]
+    >;
+    expect(
+      outboxCalls.some(([args]) => args.data.eventType === 'sms.send'),
+    ).toBe(false);
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'redemption-confirmed',
+        occurrenceId: 'redemption-1',
+      }),
+    );
   });
 
   it('keeps legacy redemption-only approvals executable after deployment', async () => {

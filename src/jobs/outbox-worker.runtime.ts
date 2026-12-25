@@ -1,22 +1,31 @@
 import { Logger } from '@nestjs/common';
-import { OutboxEventStatus, Prisma } from '@prisma/client';
+import { OutboxEventStatus, Prisma, SmsMessageStatus } from '@prisma/client';
 import { type Job, type Queue, type Worker } from 'bullmq';
 import { workerEnvValidationSchema } from '../config/env.validation';
 import { PrismaService } from '../database/prisma.service';
+import {
+  NotificationSubmissionService,
+  type LinkedSmsRouteDispatchResult,
+  type NotificationIntentIdentity,
+} from '../common/notifications/notification-submission.service';
+import type { NotificationType } from '../common/notifications/notification-routing.policy';
+import type { FraudOutboxProcessor } from '../common/outbox/fraud-outbox-processor';
 import { ReportMaterializerService } from '../modules/reports/report-materializer.service';
 import { OUTBOX_RETRY_ATTEMPTS } from './outbox.constants';
 import { createOutboxQueue, publishOutboxEvent } from './outbox.publisher';
 import { createOutboxWorker, type OutboxJobPayload } from './outbox.worker';
 import type { SmsDeliveryReport, SmsProvider } from './sms.provider';
 import {
+  isSmsProviderConfigurationError,
+  SmsProviderConfigurationError,
+} from './sms.provider.factory';
+import {
   SmsPayloadError,
   validateSmsIntent,
   type SmsTemplate,
 } from './sms.templates';
 
-export interface FraudOutboxProcessor {
-  processOutboxEvent(tenantId: string, eventId: string): Promise<unknown>;
-}
+export type { FraudOutboxProcessor } from '../common/outbox/fraud-outbox-processor';
 
 export interface WorkerConfig {
   redisUrl: string;
@@ -65,6 +74,7 @@ export class OutboxWorkerRuntime {
   private activeDeliveryReportPoll?: Promise<void>;
   private started = false;
   private stopping = false;
+  private readonly notificationSubmission: NotificationSubmissionService;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -73,7 +83,11 @@ export class OutboxWorkerRuntime {
     _legacyFraudBehaviorService?: unknown,
     private readonly reportMaterializerService?: ReportMaterializerService,
     private readonly fraudProcessor?: FraudOutboxProcessor,
-  ) {}
+    notificationSubmission?: NotificationSubmissionService,
+  ) {
+    this.notificationSubmission =
+      notificationSubmission ?? new NotificationSubmissionService(prisma);
+  }
 
   async start(): Promise<void> {
     if (this.started) {
@@ -381,6 +395,7 @@ export class OutboxWorkerRuntime {
         SELECT id
         FROM "OutboxEvent"
         WHERE "eventType" IN ('sms.send', 'fraud.evaluate', 'report.refresh')
+          AND ("eventType" <> 'sms.send' OR "failureCategory" IS DISTINCT FROM 'provider-configuration')
           AND "deadLetteredAt" IS NULL
           AND "processedAt" IS NULL
           AND (
@@ -555,26 +570,45 @@ export class OutboxWorkerRuntime {
     }
 
     if (
-      this.smsProvider.requiresLocalSubmissionReservation &&
       resolvedSmsMessage.failureCategory === 'provider-submission-in-progress'
     ) {
       const reservationAgeMs = resolvedSmsMessage.lastAttemptAt
         ? Date.now() - resolvedSmsMessage.lastAttemptAt.getTime()
         : Number.POSITIVE_INFINITY;
-      const reservationWindowMs = Math.max(
-        this.config.recoveryThresholdMs,
-        this.smsProvider.submissionReservationWindowMs ?? 0,
-      );
+      let reservationWindowMs = this.config.recoveryThresholdMs;
+      try {
+        reservationWindowMs = Math.max(
+          reservationWindowMs,
+          this.smsProvider.submissionReservationWindowMs ?? 0,
+        );
+      } catch (error) {
+        if (!isSmsProviderConfigurationError(error)) throw error;
+      }
       if (reservationAgeMs < reservationWindowMs) {
         job.discard();
         return;
       }
 
+      const now = new Date();
       await this.markSmsSubmissionOutcomeUnknown(
         resolvedSmsMessage,
         outboxEvent,
-        new Date(),
+        now,
       );
+      this.logSmsFailure(
+        outboxEvent,
+        resolvedSmsMessage.attempts + 1,
+        'provider-outcome-unknown',
+        'Provider submission outcome is unknown; manual reconciliation is required',
+      );
+      job.discard();
+      return;
+    }
+
+    if (
+      resolvedSmsMessage.nextAttemptAt &&
+      resolvedSmsMessage.nextAttemptAt.getTime() > Date.now()
+    ) {
       job.discard();
       return;
     }
@@ -583,9 +617,15 @@ export class OutboxWorkerRuntime {
       resolvedSmsMessage.deadLetteredAt ||
       resolvedSmsMessage.attempts >= OUTBOX_RETRY_ATTEMPTS
     ) {
-      await this.markOutboxEventDeadLettered(
+      await this.markSmsRetryBudgetExhausted(
+        resolvedSmsMessage,
         outboxEvent,
-        'dead-lettered',
+        new Date(),
+      );
+      this.logSmsFailure(
+        outboxEvent,
+        resolvedSmsMessage.attempts,
+        'retry-budget-exhausted',
         'SMS retry budget exhausted',
       );
       job.discard();
@@ -600,11 +640,16 @@ export class OutboxWorkerRuntime {
       validateSmsIntent(resolvedSmsMessage.template as SmsTemplate, payload);
     } catch (error) {
       if (error instanceof SmsPayloadError) {
-        await this.markSmsMessageInvalidPayload(resolvedSmsMessage, now, error);
-        await this.markOutboxEventDeadLettered(
+        await this.markSmsMessageInvalidPayload(
+          resolvedSmsMessage,
           outboxEvent,
+          now,
+        );
+        this.logSmsFailure(
+          outboxEvent,
+          resolvedSmsMessage.attempts + 1,
           'invalid-payload',
-          error.message,
+          'SMS payload validation failed',
         );
         job.discard();
         return;
@@ -613,8 +658,53 @@ export class OutboxWorkerRuntime {
       throw error;
     }
 
-    const reservationClaimed =
-      this.smsProvider.requiresLocalSubmissionReservation === true;
+    const linkedSmsRoute = await this.inspectLinkedSmsRoute(resolvedSmsMessage);
+    if (linkedSmsRoute === 'DEFERRED') {
+      job.discard();
+      return;
+    }
+    if (linkedSmsRoute === 'SUPPRESS') {
+      await this.finishLinkedSmsRouteBlock(
+        resolvedSmsMessage,
+        outboxEvent,
+        'SUPPRESSED',
+        'notification.route_not_authorized',
+      );
+      job.discard();
+      return;
+    }
+    if (linkedSmsRoute === 'QUARANTINE') {
+      await this.finishLinkedSmsRouteBlock(
+        resolvedSmsMessage,
+        outboxEvent,
+        'FAILED',
+        'notification.route_reconciliation_required',
+      );
+      job.discard();
+      return;
+    }
+
+    let reservationClaimed = false;
+    try {
+      reservationClaimed =
+        this.smsProvider.requiresLocalSubmissionReservation === true;
+    } catch (error) {
+      if (!isSmsProviderConfigurationError(error)) throw error;
+      await this.markSmsProviderConfigurationFailure(
+        resolvedSmsMessage,
+        outboxEvent,
+        error,
+        now,
+      );
+      this.logSmsFailure(
+        outboxEvent,
+        resolvedSmsMessage.attempts,
+        'provider-configuration',
+        error.safeDiagnostic,
+      );
+      job.discard();
+      return;
+    }
     if (reservationClaimed) {
       const claim = await this.prisma.smsMessage.updateMany({
         where: {
@@ -636,8 +726,9 @@ export class OutboxWorkerRuntime {
       }
     }
 
+    let result: Awaited<ReturnType<SmsProvider['send']>>;
     try {
-      const result = await this.smsProvider.send({
+      result = await this.smsProvider.send({
         tenantId: outboxEvent.tenantId,
         receiptId: resolvedSmsMessage.receiptId,
         outboxEventId: outboxEvent.id,
@@ -645,159 +736,505 @@ export class OutboxWorkerRuntime {
         template: resolvedSmsMessage.template as SmsTemplate,
         payload,
       });
-
-      if (result.status === 'FAILED') {
-        if (reservationClaimed && result.outcomeUnknown) {
-          await this.markSmsSubmissionOutcomeUnknown(
-            resolvedSmsMessage,
-            outboxEvent,
-            now,
-          );
-          job.discard();
-          return;
-        }
-
-        const deadLetteredAt =
-          result.failureCategory === 'terminal' ||
-          resolvedSmsMessage.attempts + 1 >= OUTBOX_RETRY_ATTEMPTS
-            ? now
-            : null;
-
-        await this.prisma.smsMessage.update({
-          where: {
-            tenantId_outboxEventId: {
-              tenantId: resolvedSmsMessage.tenantId,
-              outboxEventId: resolvedSmsMessage.outboxEventId,
-            },
-          },
-          data: {
-            status: 'FAILED',
-            attempts: { increment: 1 },
-            failedAt: now,
-            lastAttemptAt: now,
-            nextAttemptAt:
-              deadLetteredAt === null
-                ? new Date(now.getTime() + this.config.retryDelayMs)
-                : null,
-            deadLetteredAt,
-            failureCategory: deadLetteredAt
-              ? 'dead-lettered'
-              : result.failureCategory === 'terminal'
-                ? 'terminal-failure'
-                : 'retryable-failure',
-            lastError: result.errorMessage ?? 'SMS delivery failed',
-          },
-        });
-
-        await this.markOutboxEventFailure(
+    } catch (error) {
+      if (isSmsProviderConfigurationError(error)) {
+        await this.markSmsProviderConfigurationFailure(
+          resolvedSmsMessage,
           outboxEvent,
-          deadLetteredAt ? 'dead-lettered' : 'retryable-failure',
-          deadLetteredAt === null
-            ? new Date(now.getTime() + this.config.retryDelayMs)
-            : null,
+          error,
+          now,
         );
-
-        if (deadLetteredAt) {
-          job.discard();
-          return;
-        }
-
+        this.logSmsFailure(
+          outboxEvent,
+          resolvedSmsMessage.attempts,
+          'provider-configuration',
+          error.safeDiagnostic,
+        );
+        job.discard();
         return;
       }
 
-      await this.prisma.smsMessage.update({
-        where: {
-          tenantId_outboxEventId: {
-            tenantId: resolvedSmsMessage.tenantId,
-            outboxEventId: resolvedSmsMessage.outboxEventId,
-          },
-        },
-        data: mapSmsDispatchResult(result, now),
-      });
-    } catch (error) {
       if (reservationClaimed) {
         await this.markSmsSubmissionOutcomeUnknown(
           resolvedSmsMessage,
           outboxEvent,
           now,
         );
+        this.logSmsFailure(
+          outboxEvent,
+          resolvedSmsMessage.attempts + 1,
+          'provider-outcome-unknown',
+          'Provider submission outcome is unknown; manual reconciliation is required',
+        );
+        job.discard();
+        return;
+      }
+
+      const attemptCount = resolvedSmsMessage.attempts + 1;
+      const deadLetteredAt = attemptCount >= OUTBOX_RETRY_ATTEMPTS ? now : null;
+      const failureCategory = deadLetteredAt
+        ? 'retry-budget-exhausted'
+        : 'retryable-failure';
+      const diagnostic =
+        'SMS provider operation failed before an outcome was recorded';
+      await this.persistSmsFailureState(resolvedSmsMessage, outboxEvent, {
+        attempts: attemptCount,
+        now,
+        nextAttemptAt: deadLetteredAt
+          ? null
+          : new Date(now.getTime() + this.config.retryDelayMs),
+        deadLetteredAt,
+        failureCategory,
+        lastError: diagnostic,
+        lastAttemptAt: now,
+      });
+      this.logSmsFailure(
+        outboxEvent,
+        attemptCount,
+        failureCategory,
+        diagnostic,
+      );
+      if (deadLetteredAt) job.discard();
+      return;
+    }
+
+    const attemptCount = resolvedSmsMessage.attempts + 1;
+    if (result.status === 'FAILED') {
+      if (reservationClaimed && result.outcomeUnknown) {
+        await this.markSmsSubmissionOutcomeUnknown(
+          resolvedSmsMessage,
+          outboxEvent,
+          now,
+        );
+        this.logSmsFailure(
+          outboxEvent,
+          attemptCount,
+          'provider-outcome-unknown',
+          'Provider submission outcome is unknown; manual reconciliation is required',
+        );
         job.discard();
         return;
       }
 
       const deadLetteredAt =
-        resolvedSmsMessage.attempts + 1 >= OUTBOX_RETRY_ATTEMPTS ? now : null;
+        result.failureCategory === 'terminal' ||
+        attemptCount >= OUTBOX_RETRY_ATTEMPTS
+          ? now
+          : null;
+      const failureCategory =
+        result.failureCategory === 'terminal'
+          ? 'terminal-failure'
+          : deadLetteredAt
+            ? 'retry-budget-exhausted'
+            : 'retryable-failure';
+      const diagnostic =
+        result.failureCategory === 'terminal'
+          ? 'SMS provider returned a terminal failure'
+          : 'SMS provider returned a retryable failure';
+      await this.persistSmsFailureState(resolvedSmsMessage, outboxEvent, {
+        attempts: attemptCount,
+        now,
+        nextAttemptAt: deadLetteredAt
+          ? null
+          : new Date(now.getTime() + this.config.retryDelayMs),
+        deadLetteredAt,
+        failureCategory,
+        lastError: diagnostic,
+        lastAttemptAt: now,
+      });
+      this.logSmsFailure(
+        outboxEvent,
+        attemptCount,
+        failureCategory,
+        diagnostic,
+      );
+      if (deadLetteredAt) job.discard();
+      return;
+    }
 
-      await this.prisma.smsMessage.update({
+    await this.persistSmsSuccessState(
+      resolvedSmsMessage,
+      outboxEvent,
+      result,
+      now,
+      attemptCount,
+    );
+  }
+
+  private async inspectLinkedSmsRoute(smsMessage: {
+    tenantId: string;
+    routingDecisionCustomerId: string | null;
+    routingDecisionId: string | null;
+    phoneE164: string;
+  }): Promise<LinkedSmsRouteDispatchResult | null> {
+    if (
+      !smsMessage.routingDecisionCustomerId &&
+      !smsMessage.routingDecisionId
+    ) {
+      return null;
+    }
+    if (
+      !smsMessage.routingDecisionCustomerId ||
+      !smsMessage.routingDecisionId
+    ) {
+      return 'SUPPRESS';
+    }
+    const route = await this.prisma.notificationRoutingDecision.findFirst({
+      where: {
+        tenantId: smsMessage.tenantId,
+        customerId: smsMessage.routingDecisionCustomerId,
+        id: smsMessage.routingDecisionId,
+      },
+      select: { notificationType: true, occurrenceId: true },
+    });
+    if (!route) return 'SUPPRESS';
+    let notificationType: NotificationType;
+    try {
+      notificationType = toPolicyNotificationType(route.notificationType);
+    } catch {
+      return 'SUPPRESS';
+    }
+    const identity: NotificationIntentIdentity = {
+      tenantId: smsMessage.tenantId,
+      customerId: smsMessage.routingDecisionCustomerId,
+      notificationType,
+      occurrenceId: route.occurrenceId,
+    };
+    return this.notificationSubmission.inspectLinkedSmsRoute(
+      identity,
+      smsMessage.phoneE164,
+    );
+  }
+
+  private async finishLinkedSmsRouteBlock(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      status: SmsMessageStatus;
+      attempts: number;
+      deadLetteredAt: Date | null;
+      failureCategory: string | null;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    status: 'SUPPRESSED' | 'FAILED',
+    failureCategory: string,
+  ): Promise<void> {
+    const now = new Date();
+    const suppressed = status === 'SUPPRESSED';
+    await this.prisma.$transaction(async (tx) => {
+      const messageUpdate = await tx.smsMessage.updateMany({
         where: {
-          tenantId_outboxEventId: {
-            tenantId: resolvedSmsMessage.tenantId,
-            outboxEventId: resolvedSmsMessage.outboxEventId,
+          tenantId: smsMessage.tenantId,
+          outboxEventId: smsMessage.outboxEventId,
+          status: smsMessage.status,
+          attempts: smsMessage.attempts,
+          deadLetteredAt: smsMessage.deadLetteredAt,
+          failureCategory: smsMessage.failureCategory,
+        },
+        data: suppressed
+          ? {
+              status: 'SUPPRESSED',
+              suppressedAt: now,
+              nextAttemptAt: null,
+              lastError: null,
+              failureCategory,
+            }
+          : {
+              status: 'FAILED',
+              failedAt: now,
+              deadLetteredAt: now,
+              nextAttemptAt: null,
+              lastError: 'Linked notification route requires reconciliation',
+              failureCategory,
+            },
+      });
+      const eventUpdate = await tx.outboxEvent.updateMany({
+        where: {
+          tenantId: outboxEvent.tenantId,
+          id: outboxEvent.id,
+          eventType: 'sms.send',
+          status: {
+            in: [OutboxEventStatus.QUEUED, OutboxEventStatus.PUBLISHED],
           },
+          processedAt: null,
+          deadLetteredAt: null,
+        },
+        data: suppressed
+          ? {
+              status: OutboxEventStatus.COMPLETED,
+              processedAt: now,
+              nextAttemptAt: null,
+              failureCategory,
+            }
+          : {
+              status: OutboxEventStatus.FAILED,
+              deadLetteredAt: now,
+              nextAttemptAt: null,
+              failureCategory,
+            },
+      });
+      if (messageUpdate.count !== 1 || eventUpdate.count !== 1) {
+        throw new Error('Unable to persist linked SMS route guard state');
+      }
+    });
+  }
+
+  private async persistSmsFailureState(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+      status: SmsMessageStatus;
+      deadLetteredAt: Date | null;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    state: {
+      attempts: number;
+      now: Date;
+      nextAttemptAt: Date | null;
+      deadLetteredAt: Date | null;
+      failureCategory: string;
+      lastError: string;
+      lastAttemptAt: Date | null;
+    },
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const messageUpdate = await tx.smsMessage.updateMany({
+        where: {
+          tenantId: smsMessage.tenantId,
+          outboxEventId: smsMessage.outboxEventId,
+          status: smsMessage.status,
+          attempts: smsMessage.attempts,
+          deadLetteredAt: smsMessage.deadLetteredAt,
         },
         data: {
           status: 'FAILED',
-          attempts: { increment: 1 },
-          failedAt: now,
-          lastAttemptAt: now,
-          nextAttemptAt:
-            deadLetteredAt === null
-              ? new Date(now.getTime() + this.config.retryDelayMs)
-              : null,
-          deadLetteredAt,
-          failureCategory: deadLetteredAt
-            ? 'dead-lettered'
-            : 'retryable-failure',
-          lastError:
-            error instanceof Error ? error.message : 'SMS delivery failed',
+          attempts: state.attempts,
+          failedAt: state.now,
+          lastAttemptAt: state.lastAttemptAt,
+          nextAttemptAt: state.nextAttemptAt,
+          deadLetteredAt: state.deadLetteredAt,
+          failureCategory: state.failureCategory,
+          lastError: state.lastError,
         },
       });
-
-      await this.markOutboxEventFailure(
-        outboxEvent,
-        deadLetteredAt ? 'dead-lettered' : 'retryable-failure',
-        deadLetteredAt === null
-          ? new Date(now.getTime() + this.config.retryDelayMs)
-          : null,
-      );
-
-      if (deadLetteredAt) {
-        job.discard();
+      const eventUpdate = await tx.outboxEvent.updateMany({
+        where: {
+          tenantId: outboxEvent.tenantId,
+          id: outboxEvent.id,
+          status: { in: ['QUEUED', 'PUBLISHED'] },
+          processedAt: null,
+          deadLetteredAt: null,
+        },
+        data: {
+          status: OutboxEventStatus.FAILED,
+          attempts: state.attempts,
+          nextAttemptAt: state.nextAttemptAt,
+          deadLetteredAt: state.deadLetteredAt,
+          failureCategory: state.failureCategory,
+        },
+      });
+      if (messageUpdate.count !== 1 || eventUpdate.count !== 1) {
+        throw new Error('Unable to synchronize SMS failure state');
       }
-
-      throw error;
-    }
+      if (state.failureCategory === 'provider-configuration') {
+        await tx.$executeRaw`
+          INSERT INTO shopcity_scheduler.sms_dispatch_control (
+            singleton, provider_ready, updated_at
+          )
+          VALUES (1, false, ${state.now})
+          ON CONFLICT (singleton) DO UPDATE
+          SET provider_ready = false,
+              updated_at = EXCLUDED.updated_at
+        `;
+      }
+    });
   }
 
-  private async markSmsSubmissionOutcomeUnknown(
-    smsMessage: { tenantId: string; outboxEventId: string },
+  private async persistSmsSuccessState(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    result: Awaited<ReturnType<SmsProvider['send']>>,
+    now: Date,
+    attempts: number,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const messageUpdate = await tx.smsMessage.updateMany({
+        where: {
+          tenantId: smsMessage.tenantId,
+          outboxEventId: smsMessage.outboxEventId,
+          attempts: smsMessage.attempts,
+          deadLetteredAt: null,
+        },
+        data: mapSmsDispatchResult(result, now),
+      });
+      const eventUpdate = await tx.outboxEvent.updateMany({
+        where: {
+          tenantId: outboxEvent.tenantId,
+          id: outboxEvent.id,
+          status: { in: ['QUEUED', 'PUBLISHED'] },
+          processedAt: null,
+          deadLetteredAt: null,
+        },
+        data: {
+          status: OutboxEventStatus.COMPLETED,
+          attempts,
+          processedAt: now,
+          nextAttemptAt: null,
+          failureCategory: null,
+        },
+      });
+      if (messageUpdate.count !== 1 || eventUpdate.count !== 1) {
+        throw new Error('Unable to synchronize SMS completion state');
+      }
+    });
+  }
+
+  private async markSmsProviderConfigurationFailure(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+      status: SmsMessageStatus;
+      deadLetteredAt: Date | null;
+      lastAttemptAt: Date | null;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    error: SmsProviderConfigurationError,
+    now: Date,
+  ): Promise<void> {
+    await this.persistSmsFailureState(smsMessage, outboxEvent, {
+      attempts: smsMessage.attempts,
+      now,
+      nextAttemptAt: null,
+      deadLetteredAt: null,
+      failureCategory: 'provider-configuration',
+      lastError: error.safeDiagnostic,
+      lastAttemptAt: smsMessage.lastAttemptAt,
+    });
+  }
+
+  private async markSmsRetryBudgetExhausted(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+      status: SmsMessageStatus;
+      deadLetteredAt: Date | null;
+      lastAttemptAt: Date | null;
+      failedAt: Date | null;
+      lastError: string | null;
+    },
     outboxEvent: { tenantId: string; id: string },
     now: Date,
   ): Promise<void> {
-    const diagnostic =
-      'SMS provider submission outcome is unknown; verify provider history before manual replay';
-    await this.prisma.smsMessage.update({
-      where: {
-        tenantId_outboxEventId: {
+    const deadLetteredAt = smsMessage.deadLetteredAt ?? now;
+    const diagnostic = 'SMS retry budget exhausted';
+    await this.prisma.$transaction(async (tx) => {
+      const messageUpdate = await tx.smsMessage.updateMany({
+        where: {
           tenantId: smsMessage.tenantId,
           outboxEventId: smsMessage.outboxEventId,
+          status: smsMessage.status,
+          attempts: smsMessage.attempts,
+          deadLetteredAt: smsMessage.deadLetteredAt,
         },
-      },
-      data: {
-        status: 'FAILED',
-        attempts: { increment: 1 },
-        failedAt: now,
-        lastAttemptAt: now,
-        nextAttemptAt: null,
-        deadLetteredAt: now,
-        failureCategory: 'dead-lettered',
-        lastError: diagnostic,
-      },
+        data: {
+          status: 'FAILED',
+          failedAt: smsMessage.failedAt ?? now,
+          lastAttemptAt: smsMessage.lastAttemptAt,
+          nextAttemptAt: null,
+          deadLetteredAt,
+          failureCategory: 'retry-budget-exhausted',
+          lastError: smsMessage.lastError ?? diagnostic,
+        },
+      });
+      const eventUpdate = await tx.outboxEvent.updateMany({
+        where: {
+          tenantId: outboxEvent.tenantId,
+          id: outboxEvent.id,
+          processedAt: null,
+        },
+        data: {
+          status: OutboxEventStatus.FAILED,
+          attempts: smsMessage.attempts,
+          nextAttemptAt: null,
+          deadLetteredAt,
+          failureCategory: 'retry-budget-exhausted',
+        },
+      });
+      if (messageUpdate.count !== 1 || eventUpdate.count !== 1) {
+        throw new Error('Unable to synchronize SMS dead-letter state');
+      }
     });
-    await this.markOutboxEventDeadLettered(
-      outboxEvent,
-      'provider-outcome-unknown',
-      diagnostic,
+  }
+
+  private async markSmsMessageInvalidPayload(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+      status: SmsMessageStatus;
+      deadLetteredAt: Date | null;
+      lastAttemptAt: Date | null;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    now: Date,
+  ): Promise<void> {
+    await this.persistSmsFailureState(smsMessage, outboxEvent, {
+      attempts: smsMessage.attempts + 1,
+      now,
+      nextAttemptAt: null,
+      deadLetteredAt: now,
+      failureCategory: 'invalid-payload',
+      lastError: 'SMS payload validation failed',
+      lastAttemptAt: now,
+    });
+  }
+
+  private async markSmsSubmissionOutcomeUnknown(
+    smsMessage: {
+      tenantId: string;
+      outboxEventId: string;
+      attempts: number;
+      status: SmsMessageStatus;
+      deadLetteredAt: Date | null;
+      lastAttemptAt: Date | null;
+    },
+    outboxEvent: { tenantId: string; id: string },
+    now: Date,
+  ): Promise<void> {
+    await this.persistSmsFailureState(smsMessage, outboxEvent, {
+      attempts: smsMessage.attempts + 1,
+      now,
+      nextAttemptAt: null,
+      deadLetteredAt: now,
+      failureCategory: 'provider-outcome-unknown',
+      lastError:
+        'SMS provider submission outcome is unknown; verify provider history before manual replay',
+      lastAttemptAt: now,
+    });
+  }
+
+  private logSmsFailure(
+    outboxEvent: { tenantId: string; id: string },
+    attempts: number,
+    failureCategory: string,
+    diagnostic: string,
+  ): void {
+    this.logger.warn(
+      JSON.stringify({
+        message: 'SMS outbox event failed',
+        eventId: outboxEvent.id,
+        tenantId: outboxEvent.tenantId,
+        attemptCount: attempts,
+        failureCategory,
+        diagnostic,
+      }),
     );
   }
 
@@ -966,51 +1403,24 @@ export class OutboxWorkerRuntime {
       );
     }
   }
+}
 
-  private async markSmsMessageInvalidPayload(
-    smsMessage: {
-      tenantId: string;
-      outboxEventId: string;
-    },
-    now: Date,
-    error: SmsPayloadError,
-  ): Promise<void> {
-    await this.prisma.smsMessage.update({
-      where: {
-        tenantId_outboxEventId: {
-          tenantId: smsMessage.tenantId,
-          outboxEventId: smsMessage.outboxEventId,
-        },
-      },
-      data: {
-        status: 'FAILED',
-        attempts: { increment: 1 },
-        failedAt: now,
-        lastAttemptAt: now,
-        nextAttemptAt: null,
-        deadLetteredAt: now,
-        failureCategory: 'invalid-payload',
-        lastError: error.message,
-      },
-    });
-  }
-
-  private async markOutboxEventFailure(
-    outboxEvent: { tenantId: string; id: string },
-    failureCategory: string,
-    nextAttemptAt: Date | null,
-  ): Promise<void> {
-    await this.prisma.outboxEvent.update({
-      where: {
-        tenantId_id: { tenantId: outboxEvent.tenantId, id: outboxEvent.id },
-      },
-      data: {
-        status: OutboxEventStatus.FAILED,
-        nextAttemptAt,
-        failureCategory,
-        deadLetteredAt: nextAttemptAt === null ? new Date() : null,
-      },
-    });
+function toPolicyNotificationType(value: string): NotificationType {
+  switch (value) {
+    case 'EARN_CONFIRMED':
+      return 'earn-confirmed';
+    case 'REDEMPTION_CONFIRMED':
+      return 'redemption-confirmed';
+    case 'TRANSACTION_REVERSED':
+      return 'transaction-reversed';
+    case 'BALANCE_ADJUSTED':
+      return 'balance-adjusted';
+    case 'CARD_REPLACED':
+      return 'card-replaced';
+    case 'CREDIT_EXPIRY_REMINDER_V1':
+      return 'credit-expiry-reminder-v1';
+    default:
+      throw new Error('Unsupported notification route type');
   }
 }
 

@@ -1,4 +1,9 @@
 import type { PrismaService } from '../database/prisma.service';
+import {
+  AfricaTalkingSmsProvider,
+  ArkeselSmsProvider,
+  EbulkSmsProvider,
+} from './sms.provider';
 import { loadWorkerConfig, OutboxWorkerRuntime } from './outbox-worker.runtime';
 import type { OutboxJobPayload } from './outbox.worker';
 
@@ -257,7 +262,7 @@ describe('OutboxWorkerRuntime', () => {
 
     expect(smsProvider.send).not.toHaveBeenCalled();
     expect(job.discard).toHaveBeenCalledTimes(1);
-    expect(outboxEventUpdate).toHaveBeenCalledTimes(2);
+    expect(outboxEventUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('stops retrying when the persisted retry budget is exhausted', async () => {
@@ -298,7 +303,7 @@ describe('OutboxWorkerRuntime', () => {
 
     expect(smsProvider.send).not.toHaveBeenCalled();
     expect(job.discard).toHaveBeenCalledTimes(1);
-    expect(prisma.outboxEventUpdate).toHaveBeenCalledTimes(2);
+    expect(prisma.outboxEventUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('does not resend SMS messages that are already SENT', async () => {
@@ -390,17 +395,139 @@ describe('OutboxWorkerRuntime', () => {
       smsProvider,
     );
 
-    await expect(runtimeWithHandleJob(runtime).handleJob(job)).rejects.toThrow(
-      'provider down',
-    );
+    await expect(
+      runtimeWithHandleJob(runtime).handleJob(job),
+    ).resolves.toBeUndefined();
 
-    expect(prisma.smsMessageUpdateCalls[0]?.data.deadLetteredAt).toBeInstanceOf(
-      Date,
+    expect(
+      prisma.smsMessageUpdateCalls.at(-1)?.data.deadLetteredAt,
+    ).toBeInstanceOf(Date);
+    expect(prisma.smsMessageUpdateCalls.at(-1)?.data.failureCategory).toBe(
+      'retry-budget-exhausted',
     );
-    expect(prisma.smsMessageUpdateCalls[0]?.data.failureCategory).toBe(
-      'dead-lettered',
+    expect(prisma.smsMessageUpdateCalls.at(-1)?.data.nextAttemptAt).toBeNull();
+    expect(job.discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('suppresses legacy SMS work linked to a current WhatsApp route', async () => {
+    const message = {
+      ...submissionReservationEvent().smsMessage!,
+      routingDecisionCustomerId: 'customer-1',
+      routingDecisionId: 'route-1',
+    };
+    const messageUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const eventUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const transaction = jest.fn((callback: (tx: never) => Promise<unknown>) =>
+      callback({
+        smsMessage: { updateMany: messageUpdateMany },
+        outboxEvent: { updateMany: eventUpdateMany },
+      } as never),
     );
-    expect(prisma.smsMessageUpdateCalls[0]?.data.nextAttemptAt).toBeNull();
+    const prisma = {
+      outboxEvent: {
+        findUnique: jest.fn().mockResolvedValue({
+          ...submissionReservationEvent(),
+          smsMessage: message,
+        }),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+      notificationRoutingDecision: {
+        findFirst: jest.fn().mockResolvedValue({
+          notificationType: 'EARN_CONFIRMED',
+          occurrenceId: 'occurrence-1',
+        }),
+      },
+      $transaction: transaction,
+    };
+    const inspectLinkedSmsRoute = jest.fn().mockResolvedValue('SUPPRESS');
+    const submission = { inspectLinkedSmsRoute };
+    const send = jest.fn();
+    const runtime = new OutboxWorkerRuntime(
+      prisma as never,
+      runtimeConfig(),
+      { send },
+      undefined,
+      undefined,
+      undefined,
+      submission as never,
+    );
+    const job: TestJob = {
+      data: { id: 'outbox-1', tenantId: 'tenant-1' },
+      discard: jest.fn(),
+    };
+
+    await runtimeWithHandleJob(runtime).handleJob(job);
+
+    expect(inspectLinkedSmsRoute).toHaveBeenCalledWith(
+      {
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'earn-confirmed',
+        occurrenceId: 'occurrence-1',
+      },
+      '+2348000000000',
+    );
+    expect(send).not.toHaveBeenCalled();
+    expect(messageUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // Jest's matcher helpers are dynamically typed.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        data: expect.objectContaining({
+          status: 'SUPPRESSED',
+          failureCategory: 'notification.route_not_authorized',
+        }),
+      }),
+    );
+    expect(eventUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // Jest's matcher helpers are dynamically typed.
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        data: expect.objectContaining({ status: 'COMPLETED' }),
+      }),
+    );
+    expect(job.discard).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers legacy SMS work while its linked route has an active reservation', async () => {
+    const message = {
+      ...submissionReservationEvent().smsMessage!,
+      routingDecisionCustomerId: 'customer-1',
+      routingDecisionId: 'route-1',
+    };
+    const prisma = {
+      outboxEvent: {
+        findUnique: jest.fn().mockResolvedValue({
+          ...submissionReservationEvent(),
+          smsMessage: message,
+        }),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+      notificationRoutingDecision: {
+        findFirst: jest.fn().mockResolvedValue({
+          notificationType: 'EARN_CONFIRMED',
+          occurrenceId: 'occurrence-1',
+        }),
+      },
+    };
+    const inspectLinkedSmsRoute = jest.fn().mockResolvedValue('DEFERRED');
+    const send = jest.fn();
+    const runtime = new OutboxWorkerRuntime(
+      prisma as never,
+      runtimeConfig(),
+      { send },
+      undefined,
+      undefined,
+      undefined,
+      { inspectLinkedSmsRoute } as never,
+    );
+    const job: TestJob = {
+      data: { id: 'outbox-1', tenantId: 'tenant-1' },
+      discard: jest.fn(),
+    };
+
+    await runtimeWithHandleJob(runtime).handleJob(job);
+
+    expect(send).not.toHaveBeenCalled();
     expect(job.discard).toHaveBeenCalledTimes(1);
   });
 
@@ -523,7 +650,7 @@ describe('OutboxWorkerRuntime', () => {
     expect(invalidPayloadUpdate?.data.nextAttemptAt).toBeNull();
     expect(invalidPayloadUpdate?.data.deadLetteredAt).toBeInstanceOf(Date);
     expect(invalidPayloadUpdate?.data.failureCategory).toBe('invalid-payload');
-    expect(prisma.outboxEventUpdate).toHaveBeenCalledTimes(2);
+    expect(prisma.outboxEventUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('dead-letters reconstructed SMS payloads without receipt IDs', async () => {
@@ -646,13 +773,12 @@ describe('OutboxWorkerRuntime', () => {
         outboxEventId: 'outbox-adjustment',
       }),
     );
-    expect(prisma.smsMessageUpdateCalls[0]).toMatchObject({
+    expect(prisma.smsMessageUpdateCalls.at(-1)).toMatchObject({
       where: {
-        tenantId_outboxEventId: {
-          tenantId: 'tenant-1',
-          outboxEventId: 'outbox-adjustment',
-        },
+        tenantId: 'tenant-1',
+        outboxEventId: 'outbox-adjustment',
       },
+      data: { status: 'SENT' },
     });
   });
 
@@ -696,6 +822,95 @@ describe('OutboxWorkerRuntime', () => {
       send.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
     );
   });
+
+  it.each([
+    {
+      name: 'eBulkSMS',
+      create: () =>
+        new EbulkSmsProvider({
+          url: 'https://ebulksms.example.test/send',
+          username: 'synthetic-user',
+          apiKey: 'synthetic-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1000,
+        }),
+    },
+    {
+      name: 'Arkesel',
+      create: () =>
+        new ArkeselSmsProvider({
+          baseUrl: 'https://arkesel.example.test/api/v2',
+          apiKey: 'synthetic-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1000,
+          sandbox: true,
+        }),
+    },
+    {
+      name: "Africa's Talking",
+      create: () =>
+        new AfricaTalkingSmsProvider({
+          endpoint: 'https://africastalking.example.test/messaging',
+          username: 'synthetic-user',
+          apiKey: 'synthetic-key',
+          timeoutMs: 1000,
+        }),
+    },
+  ])(
+    '$name fences simultaneous outbox claims with the durable CAS',
+    async ({ create }) => {
+      let claimed = false;
+      const updateMany = jest.fn().mockImplementation((args) => {
+        const data = (args as { data?: Record<string, unknown> }).data;
+        if (data?.failureCategory !== 'provider-submission-in-progress') {
+          return { count: 1 };
+        }
+        if (claimed) return { count: 0 };
+        claimed = true;
+        return { count: 1 };
+      });
+      const prisma = prismaStub({
+        outboxEvent: submissionReservationEvent(),
+        smsMessage: { updateMany },
+      });
+      const provider = create();
+      const send = jest.fn().mockResolvedValue({
+        status: 'SENT',
+        providerMessageId: 'synthetic-provider-message',
+      });
+      provider.send = send;
+      const firstJob: TestJob = {
+        data: { id: 'outbox-1', tenantId: 'tenant-1' },
+        discard: jest.fn(),
+      };
+      const redeliveredJob: TestJob = {
+        data: { id: 'outbox-1', tenantId: 'tenant-1' },
+        discard: jest.fn(),
+      };
+      const firstRuntime = new OutboxWorkerRuntime(
+        prisma,
+        runtimeConfig(),
+        provider,
+      );
+      const secondRuntime = new OutboxWorkerRuntime(
+        prisma,
+        runtimeConfig(),
+        provider,
+      );
+
+      await Promise.all([
+        runtimeWithHandleJob(firstRuntime).handleJob(firstJob),
+        runtimeWithHandleJob(secondRuntime).handleJob(redeliveredJob),
+      ]);
+
+      expect(updateMany).toHaveBeenCalledTimes(3);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(
+        (firstJob.discard?.mock.calls.length ?? 0) +
+          (redeliveredJob.discard?.mock.calls.length ?? 0),
+      ).toBe(1);
+    },
+  );
 
   it('does not send when a provider reservation compare-and-set loses a race', async () => {
     const updateMany = jest.fn().mockResolvedValue({ count: 0 });
@@ -800,14 +1015,14 @@ describe('OutboxWorkerRuntime', () => {
     await runtimeWithHandleJob(runtime).handleJob(job);
 
     expect(send).not.toHaveBeenCalled();
-    expect(prisma.smsMessageUpdate).toHaveBeenCalledWith(
+    expect(prisma.smsMessageUpdateCalls.at(-1)).toMatchObject(
       expect.objectContaining({
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         data: expect.objectContaining({
           status: 'FAILED',
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           deadLetteredAt: expect.any(Date),
-          failureCategory: 'dead-lettered',
+          failureCategory: 'provider-outcome-unknown',
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
           lastError: expect.stringContaining('outcome is unknown'),
         }),
@@ -846,10 +1061,10 @@ describe('OutboxWorkerRuntime', () => {
     await runtimeWithHandleJob(runtime).handleJob(job);
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(prisma.smsMessageUpdateCalls[0]?.data.failureCategory).toBe(
-      'dead-lettered',
+    expect(prisma.smsMessageUpdateCalls.at(-1)?.data.failureCategory).toBe(
+      'provider-outcome-unknown',
     );
-    expect(prisma.smsMessageUpdateCalls[0]?.data.status).toBe('FAILED');
+    expect(prisma.smsMessageUpdateCalls.at(-1)?.data.status).toBe('FAILED');
     expect(
       lastOutboxUpdate(prisma.outboxEventUpdateCalls)?.data.failureCategory,
     ).toBe('provider-outcome-unknown');
@@ -877,19 +1092,59 @@ describe('OutboxWorkerRuntime', () => {
     });
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(prisma.smsMessageUpdateCalls[0]).toMatchObject({
+    expect(prisma.smsMessageUpdateCalls.at(-1)).toMatchObject({
       data: {
         status: 'FAILED',
         failureCategory: 'retryable-failure',
         deadLetteredAt: null,
       },
     });
-    expect(prisma.smsMessageUpdateCalls[0]?.data.nextAttemptAt).toBeInstanceOf(
-      Date,
-    );
+    expect(
+      prisma.smsMessageUpdateCalls.at(-1)?.data.nextAttemptAt,
+    ).toBeInstanceOf(Date);
     expect(lastOutboxUpdate(prisma.outboxEventUpdateCalls)?.data).toMatchObject(
       { failureCategory: 'retryable-failure' },
     );
+  });
+
+  it('does not redeliver a retry before its persisted retry time across runtimes', async () => {
+    const nextAttemptAt = new Date(Date.now() + 60_000);
+    const updateMany = jest.fn();
+    const prisma = prismaStub({
+      outboxEvent: submissionReservationEvent({
+        status: 'FAILED',
+        attempts: 1,
+        failureCategory: 'retryable-failure',
+        nextAttemptAt,
+      }),
+      smsMessage: { updateMany },
+    });
+    const send = jest.fn();
+    const firstRuntime = new OutboxWorkerRuntime(prisma, runtimeConfig(), {
+      send,
+      requiresLocalSubmissionReservation: true,
+    });
+    const restartedRuntime = new OutboxWorkerRuntime(prisma, runtimeConfig(), {
+      send,
+      requiresLocalSubmissionReservation: true,
+    });
+    const firstJob: TestJob = {
+      data: { id: 'outbox-1', tenantId: 'tenant-1' },
+      discard: jest.fn(),
+    };
+    const redeliveredJob: TestJob = {
+      data: { id: 'outbox-1', tenantId: 'tenant-1' },
+      discard: jest.fn(),
+    };
+
+    await runtimeWithHandleJob(firstRuntime).handleJob(firstJob);
+    await runtimeWithHandleJob(restartedRuntime).handleJob(redeliveredJob);
+
+    expect(send).not.toHaveBeenCalled();
+    expect(updateMany).not.toHaveBeenCalled();
+    expect(prisma.smsMessageUpdate).not.toHaveBeenCalled();
+    expect(firstJob.discard).toHaveBeenCalledTimes(1);
+    expect(redeliveredJob.discard).toHaveBeenCalledTimes(1);
   });
 
   it('preserves SMS failedAt evidence when a retry succeeds', async () => {
@@ -1422,6 +1677,7 @@ type PrismaStubOverrides = {
       deadLetteredAt?: Date | null;
       failureCategory?: string | null;
       lastAttemptAt?: Date | null;
+      nextAttemptAt?: Date | null;
     } | null;
   };
   receipt?: {
@@ -1444,9 +1700,13 @@ type SmsMessageUpdateArgs = {
   where?: unknown;
   data: {
     status?: string;
-    deadLetteredAt?: Date;
+    attempts?: number;
+    failedAt?: Date | null;
+    lastAttemptAt?: Date | null;
+    deadLetteredAt?: Date | null;
     failureCategory?: string;
     nextAttemptAt?: Date | null;
+    lastError?: string | null;
   };
 };
 
@@ -1457,11 +1717,13 @@ type OutboxEventUpdateArgs = {
     nextAttemptAt?: Date | null;
     failureCategory?: string;
     deadLetteredAt?: Date | null;
+    attempts?: number;
   };
 };
 
 type PrismaStub = PrismaService & {
   outboxEventUpdate: jest.Mock;
+  outboxEventUpdateMany: jest.Mock;
   outboxEventUpdateCalls: OutboxEventUpdateArgs[];
   receiptFindUnique: jest.Mock;
   receiptCount: jest.Mock;
@@ -1481,6 +1743,10 @@ function prismaStub(overrides: PrismaStubOverrides): PrismaStub {
     outboxEventUpdateCalls.push(args);
     return Promise.resolve(undefined);
   });
+  const outboxEventUpdateMany = jest.fn((args: OutboxEventUpdateArgs) => {
+    outboxEventUpdateCalls.push(args);
+    return Promise.resolve({ count: 1 });
+  });
   const receiptFindUnique =
     overrides.receipt?.findUnique ??
     jest.fn().mockResolvedValue(defaultReceipt(outboxEvent));
@@ -1497,9 +1763,14 @@ function prismaStub(overrides: PrismaStubOverrides): PrismaStub {
       smsMessageUpdateCalls.push(args);
       return Promise.resolve(undefined);
     });
-  const smsMessageUpdateMany =
-    overrides.smsMessage?.updateMany ??
-    jest.fn().mockResolvedValue({ count: 1 });
+  const smsMessageUpdateMany = jest.fn((args: SmsMessageUpdateArgs) => {
+    smsMessageUpdateCalls.push(args);
+    const override = overrides.smsMessage?.updateMany;
+    if (override) {
+      return Promise.resolve(override(args) as { count: number });
+    }
+    return Promise.resolve({ count: 1 });
+  });
   const smsMessageUpsert = jest.fn().mockResolvedValue(outboxEvent.smsMessage);
   const prismaDisconnect = jest.fn().mockResolvedValue(undefined);
 
@@ -1507,7 +1778,7 @@ function prismaStub(overrides: PrismaStubOverrides): PrismaStub {
     outboxEvent: {
       findUnique: jest.fn().mockResolvedValue(outboxEvent),
       update: outboxEventUpdate,
-      updateMany: jest.fn().mockResolvedValue(undefined),
+      updateMany: outboxEventUpdateMany,
       findMany: jest.fn().mockResolvedValue([outboxEvent]),
     },
     receipt: {
@@ -1533,6 +1804,12 @@ function prismaStub(overrides: PrismaStubOverrides): PrismaStub {
         outboxEvent: {
           findUnique: jest.fn().mockResolvedValue(outboxEvent),
           update: outboxEventUpdate,
+          updateMany: outboxEventUpdateMany,
+        },
+        smsMessage: {
+          update: smsMessageUpdate,
+          updateMany: smsMessageUpdateMany,
+          upsert: smsMessageUpsert,
         },
         receipt: { findUnique: receiptFindUnique },
         redemption: { findUnique: redemptionFindUnique },
@@ -1540,6 +1817,7 @@ function prismaStub(overrides: PrismaStubOverrides): PrismaStub {
       } as never),
     ),
     outboxEventUpdate,
+    outboxEventUpdateMany,
     outboxEventUpdateCalls,
     receiptFindUnique,
     receiptCount,

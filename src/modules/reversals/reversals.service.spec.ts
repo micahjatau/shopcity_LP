@@ -391,11 +391,16 @@ describe('ReversalsService', () => {
       const auditService = {
         recordWithClient: jest.fn().mockResolvedValue(undefined),
       };
+      const producerRoutingService = {
+        enabled: true,
+        routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+      };
       const service = new ReversalsService(
         prisma as never,
         { getActiveBalanceKobo: jest.fn().mockResolvedValue(10_123n) } as never,
         lotAllocationService as never,
         auditService as never,
+        producerRoutingService as never,
       );
 
       const rejectMutation = async (
@@ -498,10 +503,20 @@ describe('ReversalsService', () => {
         redeemedRestoredAmountKobo: 5_000,
         newActiveBalanceKobo: 10_123,
         restorations: [{ allocationId: 'allocation-1', amountKobo: 5_000 }],
+        smsStatus: null,
       });
       expect(tx.loyaltyLedgerEntry.create).toHaveBeenCalledTimes(2);
-      expect(tx.outboxEvent.create).toHaveBeenCalledTimes(2);
-      expect(tx.smsMessage.create).toHaveBeenCalledTimes(1);
+      expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
+      expect(tx.smsMessage.create).not.toHaveBeenCalled();
+      expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          tenantId: 'tenant-1',
+          customerId: 'customer-1',
+          notificationType: 'transaction-reversed',
+          occurrenceId: 'earn-reversal',
+        }),
+      );
       expect(auditService.recordWithClient).toHaveBeenCalledTimes(1);
       expect(tx.redemption.updateMany).toHaveBeenCalledTimes(1);
 

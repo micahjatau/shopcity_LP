@@ -1,11 +1,23 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { customersControllerRegistrationNotificationCaptureStatusV1 } from '../../lib/api/generated-client';
+import { createApiRequest } from '../../lib/api/request';
 import { Alert, Button, Input } from '../ui';
+import { CustomerNotificationChannelSelector } from './customer-notification-channel-selector';
 import {
   useCustomerRegistrationController,
   type CustomerRegistrationFormState,
 } from './use-customer-registration-controller';
+
+const fallbackNotificationChoices = [
+  { value: 'earn-confirmed', label: 'Earn confirmation' },
+  { value: 'redemption-confirmed', label: 'Redemption confirmation' },
+  { value: 'transaction-reversed', label: 'Transaction reversal' },
+  { value: 'balance-adjusted', label: 'Balance adjustment' },
+  { value: 'card-replaced', label: 'Card replacement' },
+  { value: 'credit-expiry-reminder-v1', label: 'Credit expiry reminder' },
+] as const;
 
 const emptyForm: CustomerRegistrationFormState = {
   fullName: '',
@@ -15,6 +27,9 @@ const emptyForm: CustomerRegistrationFormState = {
   isStaff: false,
   loyaltyConsent: false,
   marketingOptIn: false,
+  notificationChoice: null,
+  whatsappConsent: false,
+  smsFallbackNotificationTypes: [],
 };
 
 export function CustomerRegistrationFlow({
@@ -23,6 +38,10 @@ export function CustomerRegistrationFlow({
   const [form, setForm] = useState<CustomerRegistrationFormState>(emptyForm);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [notificationCaptureAvailable, setNotificationCaptureAvailable] =
+    useState(false);
+  const [notificationValidationError, setNotificationValidationError] =
+    useState<string | null>(null);
   const { busy, message, saveCustomer, setMessage } =
     useCustomerRegistrationController({
       form,
@@ -31,11 +50,33 @@ export function CustomerRegistrationFlow({
       setSelectedId,
       search: async () => undefined,
       reloadSelectedCustomer: async () => undefined,
+      notificationCaptureEnabled: notificationCaptureAvailable,
     });
 
   useEffect(() => {
     if (message === 'Customer registered.') setStep(4);
   }, [message]);
+
+  useEffect(() => {
+    let ignore = false;
+    void customersControllerRegistrationNotificationCaptureStatusV1(
+      createApiRequest({ csrf: true }),
+    )
+      .then((response) => {
+        if (!ignore && response.status === 200) {
+          setNotificationCaptureAvailable(
+            response.data.data.registrationNotificationCaptureAvailable ===
+              true,
+          );
+        }
+      })
+      .catch(() => {
+        if (!ignore) setNotificationCaptureAvailable(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   function updateForm(
     field: keyof CustomerRegistrationFormState,
@@ -63,6 +104,18 @@ export function CustomerRegistrationFlow({
       setMessage('Loyalty-service consent is required.');
       return;
     }
+    if (
+      notificationCaptureAvailable &&
+      form.notificationChoice === 'WHATSAPP' &&
+      form.whatsappConsent !== true
+    ) {
+      const error =
+        'A WhatsApp channel choice requires separate affirmative customer consent. Choose another option or leave the preference unset.';
+      setNotificationValidationError(error);
+      setMessage(error);
+      return;
+    }
+    setNotificationValidationError(null);
     setMessage('Review the customer details and consent choices.');
     setStep(3);
   }
@@ -70,6 +123,7 @@ export function CustomerRegistrationFlow({
   function resetFlow() {
     setForm(emptyForm);
     setSelectedId(null);
+    setNotificationValidationError(null);
     setStep(1);
     setMessage('Register a customer using the supported account fields.');
   }
@@ -243,6 +297,147 @@ export function CustomerRegistrationFlow({
                 <small>Offers and campaign messages by WhatsApp or SMS.</small>
               </span>
             </label>
+            {notificationCaptureAvailable ? (
+              <section
+                className="customer-registration-notification"
+                aria-labelledby="customer-registration-notification-title"
+              >
+                <div className="customer-registration-stage-heading">
+                  <h3 id="customer-registration-notification-title">
+                    Optional transactional notifications
+                  </h3>
+                  <span>
+                    Leave all choices blank to keep this preference unset.
+                    Customer registration can continue without it.
+                  </span>
+                </div>
+                <Alert tone="warning" title="Synthetic preview only">
+                  This provisional consent copy is not approved and is not valid
+                  for live consent collection. Eligibility, customer
+                  authorization, and recipient-number binding require trusted
+                  server-side verification; a staff assertion is not evidence.
+                </Alert>
+                <CustomerNotificationChannelSelector
+                  id="customer-registration-channel-choice"
+                  name="customer-notification-choice"
+                  value={
+                    form.notificationChoice === 'NOT_SELECTED'
+                      ? 'NONE'
+                      : (form.notificationChoice ?? null)
+                  }
+                  helpText="Choose None to record no transactional channel, or leave every option blank to keep the preference unset."
+                  onChange={(choice) => {
+                    setNotificationValidationError(null);
+                    setForm((current) => ({
+                      ...current,
+                      notificationChoice:
+                        choice === 'NONE' ? 'NOT_SELECTED' : choice,
+                      whatsappConsent: false,
+                      smsFallbackNotificationTypes: [],
+                    }));
+                  }}
+                />
+                <Button
+                  variant="secondary"
+                  type="button"
+                  onClick={() => {
+                    setNotificationValidationError(null);
+                    setForm((current) => ({
+                      ...current,
+                      notificationChoice: null,
+                      whatsappConsent: false,
+                      smsFallbackNotificationTypes: [],
+                    }));
+                  }}
+                >
+                  Clear choice and leave preference unset
+                </Button>
+                {form.notificationChoice === 'WHATSAPP' ? (
+                  <div className="customer-registration-notification__details">
+                    <label className="customer-registration-notification__option">
+                      <input
+                        type="checkbox"
+                        checked={form.whatsappConsent === true}
+                        onChange={(event) => {
+                          setNotificationValidationError(null);
+                          setForm((current) => ({
+                            ...current,
+                            whatsappConsent: event.target.checked,
+                            smsFallbackNotificationTypes: event.target.checked
+                              ? (current.smsFallbackNotificationTypes ?? [])
+                              : [],
+                          }));
+                        }}
+                        aria-label="Customer separately consents to transactional WhatsApp messages"
+                      />
+                      <span>
+                        <strong>
+                          Provisional: customer separately consents to
+                          transactional WhatsApp messages
+                        </strong>
+                        <small>
+                          Test wording only. This checkbox records intent, not
+                          proof; the backend requires distinct verified customer
+                          evidence.
+                        </small>
+                      </span>
+                    </label>
+                    {form.whatsappConsent === true ? (
+                      <fieldset className="customer-registration-notification__fallback">
+                        <legend>
+                          Optional SMS fallback authorization (each type is
+                          separate)
+                        </legend>
+                        <p>
+                          Only select a type if the customer separately
+                          authorizes SMS fallback for it.
+                        </p>
+                        {fallbackNotificationChoices.map(
+                          ({ value: notificationType, label }) => (
+                            <label
+                              className="customer-registration-notification__option"
+                              key={notificationType}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={(
+                                  form.smsFallbackNotificationTypes ?? []
+                                ).includes(notificationType)}
+                                onChange={(event) =>
+                                  setForm((current) => {
+                                    const currentTypes =
+                                      current.smsFallbackNotificationTypes ??
+                                      [];
+                                    return {
+                                      ...current,
+                                      smsFallbackNotificationTypes: event.target
+                                        .checked
+                                        ? [...currentTypes, notificationType]
+                                        : currentTypes.filter(
+                                            (type) => type !== notificationType,
+                                          ),
+                                    };
+                                  })
+                                }
+                              />
+                              <span>{label}</span>
+                            </label>
+                          ),
+                        )}
+                      </fieldset>
+                    ) : null}
+                  </div>
+                ) : null}
+                {notificationValidationError ? (
+                  <Alert
+                    tone="danger"
+                    title="Notification choice needs attention"
+                  >
+                    {notificationValidationError}
+                  </Alert>
+                ) : null}
+              </section>
+            ) : null}
             <Alert tone="info" title="Privacy notice v2.0">
               Wallet data is retained for the life of the account. The customer
               may request export or deletion at any ShopCity branch.
@@ -294,9 +489,45 @@ export function CustomerRegistrationFlow({
                 <dt>Marketing opt-in</dt>
                 <dd>{form.marketingOptIn ? 'Granted' : 'Declined'}</dd>
               </div>
+              {notificationCaptureAvailable ? (
+                <div>
+                  <dt>Transactional notification preference</dt>
+                  <dd>
+                    {form.notificationChoice === 'SMS'
+                      ? 'SMS selected'
+                      : form.notificationChoice === 'WHATSAPP'
+                        ? 'WhatsApp selected with separate consent intent'
+                        : form.notificationChoice === 'EMAIL'
+                          ? 'Email selected; delivery is not available'
+                          : form.notificationChoice === 'NOT_SELECTED'
+                            ? 'None selected; no transactional channel'
+                            : 'Unset; no preference recorded'}
+                  </dd>
+                </div>
+              ) : null}
+              {form.notificationChoice === 'WHATSAPP' &&
+              form.smsFallbackNotificationTypes?.length ? (
+                <div>
+                  <dt>Separately authorized SMS fallback types</dt>
+                  <dd>
+                    {fallbackNotificationChoices
+                      .filter(({ value }) =>
+                        form.smsFallbackNotificationTypes?.includes(value),
+                      )
+                      .map(({ label }) => label)
+                      .join(', ')}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
             {message.includes('required') ? (
               <Alert tone="danger" title="Registration details required">
+                {message}
+              </Alert>
+            ) : null}
+            {message.includes('unavailable') ||
+            message.includes('did not return confirmation') ? (
+              <Alert tone="danger" title="Registration needs attention">
                 {message}
               </Alert>
             ) : null}
@@ -328,9 +559,15 @@ export function CustomerRegistrationFlow({
             </div>
             <h2>Registration successful</h2>
             <p>
-              The customer account, initial card, and consent record are now
-              registered.
+              The customer account, initial card, and registration consent
+              record are now registered.
             </p>
+            {notificationCaptureAvailable && form.notificationChoice ? (
+              <p>
+                The transactional notification choice was processed with the
+                registration. No message was sent.
+              </p>
+            ) : null}
             <div className="customer-registration-actions">
               <a
                 className="sc-button sc-button--secondary sc-button--standard"

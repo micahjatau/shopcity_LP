@@ -114,7 +114,90 @@ describe('envValidationSchema', () => {
     ).toBe(false);
   });
 
-  it('defaults F7 eligibility off and bounds the execution budget', () => {
+  it('defaults P3-D producer routing off and accepts explicit boolean values', () => {
+    expect(envValidationSchema.validate({}).value).toMatchObject({
+      P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: false,
+    });
+    expect(
+      envValidationSchema.validate({
+        P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: 'true',
+      }).value,
+    ).toMatchObject({ P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: true });
+    expect(
+      envValidationSchema.validate({
+        P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: 'false',
+      }).value,
+    ).toMatchObject({ P3D_TRANSACTIONAL_NOTIFICATION_ROUTING_ENABLED: false });
+  });
+
+  it('defaults P4-B and P4-D staff preference capture off and accepts explicit booleans', () => {
+    expect(envValidationSchema.validate({}).value).toMatchObject({
+      P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: false,
+      P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: false,
+    });
+    expect(
+      envValidationSchema.validate({
+        P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: 'true',
+        P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: 'true',
+      }).value,
+    ).toMatchObject({
+      P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: true,
+      P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: true,
+    });
+    expect(
+      envValidationSchema.validate({
+        P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: 'false',
+        P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: 'false',
+      }).value,
+    ).toMatchObject({
+      P4B_STAFF_REGISTRATION_CAPTURE_ENABLED: false,
+      P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED: false,
+    });
+  });
+
+  it('keeps WhatsApp disabled by default and requires bounded runtime controls when enabled', () => {
+    const defaults = envValidationSchema.validate({});
+    expect(defaults.error).toBeUndefined();
+    expect(defaults.value).toMatchObject({
+      WHATSAPP_ENABLED: false,
+      WHATSAPP_PROVIDER_TIMEOUT_MS: 10000,
+    });
+    expect(defaults.value).not.toHaveProperty(
+      'WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS',
+    );
+
+    expect(
+      envValidationSchema.validate({ WHATSAPP_ENABLED: 'true' }).error,
+    ).toBeDefined();
+    const enabled = envValidationSchema.validate({
+      WHATSAPP_ENABLED: 'true',
+      WHATSAPP_PROVIDER_TIMEOUT_MS: 5000,
+      WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: 60000,
+    });
+    expect(enabled.error).toBeUndefined();
+    expect(enabled.value).toMatchObject({
+      WHATSAPP_ENABLED: true,
+      WHATSAPP_PROVIDER_TIMEOUT_MS: 5000,
+      WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: 60000,
+    });
+
+    for (const invalid of [
+      { WHATSAPP_ENABLED: true, WHATSAPP_PROVIDER_TIMEOUT_MS: 999 },
+      { WHATSAPP_ENABLED: true, WHATSAPP_PROVIDER_TIMEOUT_MS: 30001 },
+      { WHATSAPP_ENABLED: true, WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: 999 },
+      { WHATSAPP_ENABLED: true, WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: 86400001 },
+    ]) {
+      expect(
+        envValidationSchema.validate({
+          WHATSAPP_PROVIDER_TIMEOUT_MS: 5000,
+          WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS: 60000,
+          ...invalid,
+        }).error,
+      ).toBeDefined();
+    }
+  });
+
+  it('defaults F7 to a 240-second execution budget and caps configuration', () => {
     const defaults = envValidationSchema.validate({});
     expect(defaults.error).toBeUndefined();
     expect(defaults.value).toMatchObject({

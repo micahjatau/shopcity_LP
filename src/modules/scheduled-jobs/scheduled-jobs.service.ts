@@ -33,6 +33,7 @@ const FLOW_IDS = [
   'F8',
   'F9',
   'F10',
+  'F11',
 ] as const;
 export type ScheduledFlowId = (typeof FLOW_IDS)[number];
 
@@ -252,6 +253,10 @@ export class ScheduledJobsService {
       }
       case 'F10': {
         const result = await this.outbox.processAllBatches();
+        return { flow, counters: { ...result } };
+      }
+      case 'F11': {
+        const result = await this.outbox.processBatch('whatsapp.send');
         return { flow, counters: { ...result } };
       }
     }

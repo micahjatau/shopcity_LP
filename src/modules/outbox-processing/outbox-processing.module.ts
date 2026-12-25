@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NotificationSubmissionService } from '../../common/notifications/notification-submission.service';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { PrismaModule } from '../../database/prisma.module';
@@ -10,9 +11,28 @@ import { ReportMaterializerService } from '../reports/report-materializer.servic
 import { DeferredSmsProvider } from './deferred-sms.provider';
 import { OutboxProcessingCronController } from './outbox-processing-cron.controller';
 import { OutboxProcessingService } from './outbox-processing.service';
+import { PrismaWhatsAppTenantConfigurationResolver } from '../../jobs/whatsapp.configuration';
+import {
+  createWhatsAppProvider,
+  WHATSAPP_PROVIDER,
+} from '../../jobs/whatsapp.provider.factory';
+import type { WhatsAppProvider } from '../../jobs/whatsapp.provider';
+import { WhatsAppOutboxDispatchService } from './whatsapp-outbox-dispatch.service';
+import { WhatsAppOperationsSignalsModule } from '../notifications/whatsapp-operations.signals';
+import {
+  PrismaWhatsAppSpendLedgerGuard,
+  WHATSAPP_SPEND_GUARD,
+} from '../notifications/whatsapp-spending.guard';
+import { WhatsAppPolicyModule } from '../notifications/whatsapp-policy.module';
 
 @Module({
-  imports: [PrismaModule, FraudModule, ReportsModule],
+  imports: [
+    PrismaModule,
+    FraudModule,
+    ReportsModule,
+    WhatsAppOperationsSignalsModule,
+    WhatsAppPolicyModule,
+  ],
   controllers: [OutboxProcessingCronController],
   providers: [
     {
@@ -51,6 +71,41 @@ import { OutboxProcessingService } from './outbox-processing.service';
         FraudService,
         ReportMaterializerService,
       ],
+    },
+    NotificationSubmissionService,
+    {
+      provide: WHATSAPP_PROVIDER,
+      useFactory: (
+        prisma: PrismaService,
+        config: ConfigService,
+      ): WhatsAppProvider =>
+        createWhatsAppProvider(
+          {
+            enabled: config.get<boolean>('WHATSAPP_ENABLED', false) === true,
+            timeoutMs: config.get<number>(
+              'WHATSAPP_PROVIDER_TIMEOUT_MS',
+              10_000,
+            ),
+            templateStatusMaxAgeMs: config.get<number>(
+              'WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS',
+            ),
+          },
+          {
+            tenantConfigurationResolver:
+              new PrismaWhatsAppTenantConfigurationResolver(prisma),
+            // No secret adapter is configured in this milestone. Live provider
+            // authentication remains unavailable and therefore fails closed.
+            accessTokenResolver: {
+              resolveAccessToken: () => Promise.resolve(null),
+            },
+          },
+        ),
+      inject: [PrismaService, ConfigService],
+    },
+    WhatsAppOutboxDispatchService,
+    {
+      provide: WHATSAPP_SPEND_GUARD,
+      useExisting: PrismaWhatsAppSpendLedgerGuard,
     },
     OutboxProcessingService,
   ],

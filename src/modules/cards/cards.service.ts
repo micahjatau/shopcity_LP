@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -20,6 +21,7 @@ import { DomainHttpException } from '../../common/errors/domain.exception';
 import { ActiveBalanceService } from '../../common/balance/active-balance.service';
 import { normalizeCardSerial } from '../../common/card-identity';
 import { buildCardReplacedSmsPayload } from '../../jobs/sms.templates';
+import { TransactionalProducerRoutingService } from '../../common/notifications/transactional-producer-routing.service';
 import {
   decodeCursor,
   encodeCursor,
@@ -84,6 +86,8 @@ export class CardsService {
       prismaService,
     ),
     private readonly configService: ConfigService = new ConfigService(),
+    @Optional()
+    private readonly producerRoutingService?: TransactionalProducerRoutingService,
   ) {}
 
   async listIssuedManagementCards(
@@ -484,37 +488,47 @@ export class CardsService {
           data: { replacedByCardId: newCard.id },
         });
 
-        const smsPayload = buildCardReplacedSmsPayload({
-          previousCardId: current.id,
-          replacementCardId: newCard.id,
-          customerId: current.customerId,
-          phoneE164: customer.phoneE164,
-          previousSerial: String(current.barcodeValue ?? current.id),
-          replacementSerial: canonicalSerialNumber,
-        });
-        const smsEvent = await prisma.outboxEvent.create({
-          data: {
+        if (this.producerRoutingService?.enabled) {
+          await this.producerRoutingService.routeInTransaction(prisma, {
             tenantId,
-            aggregateType: 'card',
-            aggregateId: newCard.id,
-            eventType: 'sms.send',
-            payload: smsPayload,
-            status: 'PENDING',
-            nextAttemptAt: occurredAt,
-          },
-        });
-        await prisma.smsMessage.create({
-          data: {
-            tenantId,
-            cardId: newCard.id,
-            outboxEventId: smsEvent.id,
+            customerId: current.customerId,
+            notificationType: 'card-replaced',
+            occurrenceId: newCard.id,
+            now: occurredAt,
+          });
+        } else {
+          const smsPayload = buildCardReplacedSmsPayload({
+            previousCardId: current.id,
+            replacementCardId: newCard.id,
+            customerId: current.customerId,
             phoneE164: customer.phoneE164,
-            template: 'card-replaced',
-            payload: smsPayload,
-            status: SmsMessageStatus.QUEUED,
-            queuedAt: occurredAt,
-          },
-        });
+            previousSerial: String(current.barcodeValue ?? current.id),
+            replacementSerial: canonicalSerialNumber,
+          });
+          const smsEvent = await prisma.outboxEvent.create({
+            data: {
+              tenantId,
+              aggregateType: 'card',
+              aggregateId: newCard.id,
+              eventType: 'sms.send',
+              payload: smsPayload,
+              status: 'PENDING',
+              nextAttemptAt: occurredAt,
+            },
+          });
+          await prisma.smsMessage.create({
+            data: {
+              tenantId,
+              cardId: newCard.id,
+              outboxEventId: smsEvent.id,
+              phoneE164: customer.phoneE164,
+              template: 'card-replaced',
+              payload: smsPayload,
+              status: SmsMessageStatus.QUEUED,
+              queuedAt: occurredAt,
+            },
+          });
+        }
 
         await prisma.outboxEvent.create({
           data: {

@@ -75,6 +75,29 @@ describe('OpenAPI contract (int)', () => {
     ).toBeDefined();
   });
 
+  it('documents tenant-scoped WhatsApp operations and stale-control revisions', () => {
+    const document = buildOpenApiDocument(app);
+    const overviewPath =
+      document.paths['/api/v1/notifications/whatsapp/operations'];
+    const dispatchControlPath =
+      document.paths[
+        '/api/v1/notifications/whatsapp/operations/integrations/{integrationId}/dispatch-control'
+      ];
+    const historyPath =
+      document.paths[
+        '/api/v1/notifications/whatsapp/operations/integrations/{integrationId}/dispatch-control/history'
+      ];
+    const updateSchema = resolveRequestBodySchema(
+      document,
+      dispatchControlPath?.patch?.requestBody,
+    );
+
+    expect(overviewPath?.get).toBeDefined();
+    expect(dispatchControlPath?.patch).toBeDefined();
+    expect(historyPath?.get).toBeDefined();
+    expect(updateSchema?.properties?.expectedRevision).toBeDefined();
+  });
+
   it('documents required registration consent choices', () => {
     const document = buildOpenApiDocument(app);
     const createSchema = resolveRequestBodySchema(

@@ -15,7 +15,10 @@ import {
   type WorkerConfig,
 } from '../src/jobs/outbox-worker.runtime';
 import {
+  AfricaTalkingSmsProvider,
+  ArkeselSmsProvider,
   DeterministicSmsProvider,
+  EbulkSmsProvider,
   ScriptedSmsProvider,
 } from '../src/jobs/sms.provider';
 import { ReportMaterializerService } from '../src/modules/reports/report-materializer.service';
@@ -33,7 +36,9 @@ describe('outbox worker recovery (int)', () => {
   let fraudProcessor: FraudService;
 
   beforeAll(async () => {
-    pgContainer = await new PostgreSqlContainer('postgres:16-alpine').start();
+    pgContainer = await new PostgreSqlContainer('postgres:16-alpine')
+      .withResourcesQuota({ memory: 0.75, cpu: 1 })
+      .start();
     const databaseUrl = pgContainer.getConnectionUri();
 
     process.env.DATABASE_URL = databaseUrl;
@@ -77,6 +82,63 @@ describe('outbox worker recovery (int)', () => {
     await pgContainer?.stop();
   }, 120000);
 
+  it('executes fraud.evaluate through the worker processor and persists completion', async () => {
+    const tenant = await prisma.tenant.create({
+      data: { name: `worker-fraud-${randomUUID()}` },
+    });
+    const event = await prisma.outboxEvent.create({
+      data: {
+        id: randomUUID(),
+        tenantId: tenant.id,
+        aggregateType: 'auth-user',
+        aggregateId: randomUUID(),
+        eventType: 'fraud.evaluate',
+        payload: {},
+      },
+    });
+    const fraudService = new FraudService(
+      prisma,
+      new FraudRulesService(new ConfigService()),
+      auditService,
+    );
+    const processOutboxEvent = jest.spyOn(fraudService, 'processOutboxEvent');
+    const runtime = new OutboxWorkerRuntime(
+      prisma,
+      {
+        redisUrl: 'redis://127.0.0.1:1',
+        publishBatchSize: 10,
+        publishIntervalMs: 1_000,
+        deliveryReportPollIntervalMs: 1_000,
+        deliveryReportPollBatchSize: 5,
+        retryDelayMs: 30_000,
+        recoveryThresholdMs: 60_000,
+      },
+      new DeterministicSmsProvider(),
+      undefined,
+      undefined,
+      fraudService,
+    );
+
+    try {
+      await runtime.processOutboxEvent({ id: event.id, tenantId: tenant.id });
+
+      expect(processOutboxEvent).toHaveBeenCalledWith(tenant.id, event.id);
+      await expect(
+        prisma.outboxEvent.findUniqueOrThrow({
+          where: { tenantId_id: { tenantId: tenant.id, id: event.id } },
+        }),
+      ).resolves.toMatchObject({
+        status: 'COMPLETED',
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        publishedAt: expect.any(Date),
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        processedAt: expect.any(Date),
+      });
+    } finally {
+      processOutboxEvent.mockRestore();
+    }
+  });
+
   it('keeps F0/F10 SQL and Nest eligibility UTC-invariant across session timezones and DST boundaries', async () => {
     const timezones = [
       'UTC',
@@ -93,6 +155,25 @@ describe('outbox worker recovery (int)', () => {
     const databaseUrl = pgContainer.getConnectionUri();
     const approvalIds: string[] = [];
     const outboxIds: string[] = [];
+    const controlRows = await prisma.$queryRaw<
+      Array<{
+        smsEnabled: boolean;
+        providerReady: boolean;
+        smsNotBefore: Date | null;
+        updatedAt: Date;
+      }>
+    >`
+      SELECT sms_enabled AS "smsEnabled",
+        provider_ready AS "providerReady",
+        sms_not_before AS "smsNotBefore",
+        updated_at AS "updatedAt"
+      FROM shopcity_scheduler.sms_dispatch_control
+      WHERE singleton = 1
+    `;
+    const smsControlBefore = controlRows[0];
+    if (!smsControlBefore) {
+      throw new Error('F10 SMS dispatch control row is required');
+    }
 
     try {
       for (const asOf of referenceInstants) {
@@ -628,6 +709,14 @@ describe('outbox worker recovery (int)', () => {
               },
             );
             outboxIds.push(beforeCutoff.id, exactlyAtCutoff.id, afterCutoff.id);
+            await prisma.$executeRaw`
+              UPDATE shopcity_scheduler.sms_dispatch_control
+              SET sms_enabled = true,
+                  provider_ready = true,
+                  sms_not_before = ${smsCutoff},
+                  updated_at = statement_timestamp()
+              WHERE singleton = 1
+            `;
             const cutoffProcessor = createTimezoneOutboxProcessor(
               primary,
               smsNow,
@@ -712,6 +801,14 @@ describe('outbox worker recovery (int)', () => {
           },
         });
       }
+      await prisma.$executeRaw`
+        UPDATE shopcity_scheduler.sms_dispatch_control
+        SET sms_enabled = ${smsControlBefore.smsEnabled},
+            provider_ready = ${smsControlBefore.providerReady},
+            sms_not_before = ${smsControlBefore.smsNotBefore},
+            updated_at = ${smsControlBefore.updatedAt}
+        WHERE singleton = 1
+      `;
       await prisma.$executeRawUnsafe('ALTER ROLE CURRENT_USER RESET TimeZone');
     }
   }, 120000);
@@ -1870,6 +1967,110 @@ describe('outbox worker recovery (int)', () => {
     }
   }, 120000);
 
+  it.each([
+    {
+      name: 'eBulkSMS',
+      create: () =>
+        new EbulkSmsProvider({
+          url: 'https://ebulksms.example.test/send',
+          username: 'synthetic-user',
+          apiKey: 'synthetic-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1_000,
+        }),
+    },
+    {
+      name: 'Arkesel',
+      create: () =>
+        new ArkeselSmsProvider({
+          baseUrl: 'https://arkesel.example.test/api/v2',
+          apiKey: 'synthetic-key',
+          senderId: 'ShopCity',
+          timeoutMs: 1_000,
+          sandbox: true,
+        }),
+    },
+    {
+      name: "Africa's Talking",
+      create: () =>
+        new AfricaTalkingSmsProvider({
+          endpoint: 'https://africastalking.example.test/messaging',
+          username: 'synthetic-user',
+          apiKey: 'synthetic-key',
+          timeoutMs: 1_000,
+        }),
+    },
+  ])(
+    '$name durable CAS allows one concurrent provider invocation',
+    async ({ create }) => {
+      const fixture = await createEarnFixture(
+        prisma,
+        `receipt-worker-cas-${randomUUID().replace(/\D/g, '').slice(0, 6)}`,
+      );
+      const response = await loyaltyService.earn(
+        fixture.tenant.id,
+        fixture.actor,
+        `worker-earn-cas-${randomUUID()}`,
+        {
+          posReceiptNumber: fixture.posReceiptNumber,
+          cardSerialNumber: fixture.card.barcodeValue,
+          purchaseAmountKobo: 1_000_000,
+          occurredAt: recentOccurredAt(),
+        },
+      );
+      const outboxEvent = await prisma.outboxEvent.findFirstOrThrow({
+        where: {
+          tenantId: fixture.tenant.id,
+          aggregateId: response.receiptId,
+          eventType: 'sms.send',
+        },
+      });
+      const provider = create();
+      const send = jest.fn().mockResolvedValue({
+        status: 'SENT',
+        providerMessageId: `synthetic-${randomUUID()}`,
+      });
+      provider.send = send;
+      const config = {
+        redisUrl: 'redis://127.0.0.1:1',
+        publishBatchSize: 10,
+        publishIntervalMs: 1_000,
+        deliveryReportPollIntervalMs: 1_000,
+        deliveryReportPollBatchSize: 5,
+        retryDelayMs: 30_000,
+        recoveryThresholdMs: 60_000,
+      };
+      const first = new OutboxWorkerRuntime(prisma, config, provider);
+      const second = new OutboxWorkerRuntime(prisma, config, provider);
+
+      await Promise.all([
+        first.processOutboxEvent({
+          id: outboxEvent.id,
+          tenantId: fixture.tenant.id,
+        }),
+        second.processOutboxEvent({
+          id: outboxEvent.id,
+          tenantId: fixture.tenant.id,
+        }),
+      ]);
+
+      const smsMessage = await findSmsMessageByReceipt(
+        prisma,
+        fixture.tenant.id,
+        response.receiptId,
+      );
+      const persistedEvent = await prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenant.id, id: outboxEvent.id },
+        },
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(smsMessage).toMatchObject({ status: 'SENT' });
+      expect(persistedEvent.status).toBe('COMPLETED');
+    },
+    120000,
+  );
+
   it('keeps multi-worker recovery to one sms delivery per outbox event', async () => {
     const redisEnv = await createRedisTestEnvironment();
     const runtimeA = new OutboxWorkerRuntime(
@@ -1992,7 +2193,9 @@ describe('outbox worker recovery (int)', () => {
       );
 
       expect(smsMessage?.status).toBe('FAILED');
-      expect(smsMessage?.lastError).toContain('provider offline');
+      expect(smsMessage?.lastError).toBe(
+        'SMS provider returned a retryable failure',
+      );
     } finally {
       await runtime.stop();
       await redisEnv.close();

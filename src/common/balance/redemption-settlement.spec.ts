@@ -8,7 +8,13 @@ import {
   type RedemptionSettlementInput,
 } from './redemption-settlement';
 
-function settlementFixture(overrides: Partial<RedemptionSettlementInput> = {}) {
+function settlementFixture(
+  overrides: Partial<RedemptionSettlementInput> = {},
+  producerRoutingService?: {
+    enabled: boolean;
+    routeInTransaction: jest.Mock;
+  },
+) {
   const order: string[] = [];
   type LedgerCreateArgs = {
     data: {
@@ -88,10 +94,13 @@ function settlementFixture(overrides: Partial<RedemptionSettlementInput> = {}) {
       {
         activeBalanceService: { getActiveBalanceKobo } as never,
         lotAllocationService: { allocateDebit } as never,
+        producerRoutingService: producerRoutingService as never,
       },
       input,
     ),
     order,
+    tx,
+    producerRoutingService,
     ledgerCreate,
     redemptionUpdate,
     creditLotCreate,
@@ -144,6 +153,29 @@ describe('executeRedemptionSettlement', () => {
     });
     expect(fixture.outboxCreate).toHaveBeenCalledTimes(1);
     expect(fixture.smsCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes redemption identity without SMS/outbox rows when P3-D is enabled', async () => {
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
+    const fixture = settlementFixture({}, producerRoutingService);
+
+    const result = await fixture.result;
+
+    expect(result.smsStatus).toBeNull();
+    expect(fixture.outboxCreate).not.toHaveBeenCalled();
+    expect(fixture.smsCreate).not.toHaveBeenCalled();
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      fixture.tx,
+      expect.objectContaining({
+        tenantId: 'tenant-1',
+        customerId: 'customer-1',
+        notificationType: 'redemption-confirmed',
+        occurrenceId: 'redemption-1',
+      }),
+    );
   });
 
   it('does not create an Earn entry or credit lot when net paid rounds to zero', async () => {

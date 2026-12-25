@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   ApprovalStatus,
@@ -28,6 +28,7 @@ import { normalizeCardSerial } from '../../common/card-identity';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RedemptionPolicyService } from '../../common/redemption-policy.service';
+import { TransactionalProducerRoutingService } from '../../common/notifications/transactional-producer-routing.service';
 import { RedeemTransactionDto } from './redemptions.dto';
 
 const REDEEM_ENDPOINT = 'POST /api/v1/transactions/redeem';
@@ -79,6 +80,8 @@ export class RedemptionsService {
     private readonly redemptionPolicyService: RedemptionPolicyService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    @Optional()
+    private readonly producerRoutingService?: TransactionalProducerRoutingService,
   ) {}
 
   get dependenciesReady(): boolean {
@@ -601,6 +604,7 @@ export class RedemptionsService {
               {
                 activeBalanceService: this.activeBalanceService,
                 lotAllocationService: this.lotAllocationService,
+                producerRoutingService: this.producerRoutingService,
               },
               {
                 tenantId,

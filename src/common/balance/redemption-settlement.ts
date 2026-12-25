@@ -10,6 +10,7 @@ import { ActiveBalanceService } from './active-balance.service';
 import { LotAllocationService } from './lot-allocation.service';
 import { addUtcMonthsClamped, calculateEarnAmountKobo } from './earn-policy';
 import { buildRedemptionConfirmedSmsPayload } from '../../jobs/sms.templates';
+import type { TransactionalProducerRoutingService } from '../notifications/transactional-producer-routing.service';
 
 export interface RedemptionSettlementInput {
   tenantId: string;
@@ -39,7 +40,7 @@ export interface RedemptionSettlementResult {
     allocationOrder: number;
     expiresAt: Date;
   }>;
-  smsStatus: SmsMessageStatus;
+  smsStatus: SmsMessageStatus | null;
 }
 
 export async function executeRedemptionSettlement(
@@ -47,6 +48,7 @@ export async function executeRedemptionSettlement(
   services: {
     activeBalanceService: ActiveBalanceService;
     lotAllocationService: LotAllocationService;
+    producerRoutingService?: TransactionalProducerRoutingService;
   },
   input: RedemptionSettlementInput,
 ): Promise<RedemptionSettlementResult> {
@@ -147,43 +149,55 @@ export async function executeRedemptionSettlement(
       input.now,
       tx,
     );
-  const payload = buildRedemptionConfirmedSmsPayload({
-    receiptId: input.receiptId,
-    transactionId: redemptionLedgerEntry.id,
-    redemptionId: input.redemptionId,
-    customerId: input.customerId,
-    phoneE164: input.phoneE164,
-    redeemedKobo: input.redeemedAmountKobo,
-    netPaidKobo: netPaidAmountKobo,
-    earnedKobo,
-    earnTransactionId: earnLedgerEntryId,
-    remainingBalanceKobo,
-  });
-  const outboxEvent = await tx.outboxEvent.create({
-    data: {
+  let smsStatus: SmsMessageStatus | null = null;
+  if (services.producerRoutingService?.enabled) {
+    await services.producerRoutingService.routeInTransaction(tx, {
       tenantId: input.tenantId,
-      aggregateType: 'redemption',
-      aggregateId: input.redemptionId,
-      eventType: 'sms.send',
-      payload,
-      status: 'PENDING',
-      nextAttemptAt: input.now,
-    },
-  });
-  const smsMessage = await tx.smsMessage.create({
-    data: {
-      tenantId: input.tenantId,
+      customerId: input.customerId,
+      notificationType: 'redemption-confirmed',
+      occurrenceId: input.redemptionId,
+      now: input.now,
+    });
+  } else {
+    const payload = buildRedemptionConfirmedSmsPayload({
       receiptId: input.receiptId,
-      ledgerEntryId: redemptionLedgerEntry.id,
+      transactionId: redemptionLedgerEntry.id,
       redemptionId: input.redemptionId,
-      outboxEventId: outboxEvent.id,
+      customerId: input.customerId,
       phoneE164: input.phoneE164,
-      template: 'redemption-confirmed',
-      payload,
-      status: SmsMessageStatus.QUEUED,
-      queuedAt: input.now,
-    },
-  });
+      redeemedKobo: input.redeemedAmountKobo,
+      netPaidKobo: netPaidAmountKobo,
+      earnedKobo,
+      earnTransactionId: earnLedgerEntryId,
+      remainingBalanceKobo,
+    });
+    const outboxEvent = await tx.outboxEvent.create({
+      data: {
+        tenantId: input.tenantId,
+        aggregateType: 'redemption',
+        aggregateId: input.redemptionId,
+        eventType: 'sms.send',
+        payload,
+        status: 'PENDING',
+        nextAttemptAt: input.now,
+      },
+    });
+    const smsMessage = await tx.smsMessage.create({
+      data: {
+        tenantId: input.tenantId,
+        receiptId: input.receiptId,
+        ledgerEntryId: redemptionLedgerEntry.id,
+        redemptionId: input.redemptionId,
+        outboxEventId: outboxEvent.id,
+        phoneE164: input.phoneE164,
+        template: 'redemption-confirmed',
+        payload,
+        status: SmsMessageStatus.QUEUED,
+        queuedAt: input.now,
+      },
+    });
+    smsStatus = smsMessage.status;
+  }
 
   return {
     redemptionLedgerEntryId: redemptionLedgerEntry.id,
@@ -192,6 +206,6 @@ export async function executeRedemptionSettlement(
     netPaidAmountKobo,
     remainingBalanceKobo,
     allocations,
-    smsStatus: smsMessage.status,
+    smsStatus,
   };
 }

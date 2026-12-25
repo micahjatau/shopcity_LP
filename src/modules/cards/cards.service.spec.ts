@@ -514,6 +514,100 @@ describe('CardsService', () => {
     });
   });
 
+  it('routes card replacement without SMS rows when P3-D is enabled', async () => {
+    const newCard = {
+      id: 'card-new',
+      tenantId: 'tenant-id',
+      customerId: 'customer-id',
+      barcodeValue: 'CARD-NEW',
+      status: CardStatus.ACTIVE,
+    };
+    const tx = {
+      idempotencyRecord: {
+        create: jest.fn().mockResolvedValue(undefined),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+      card: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue(newCard),
+        update: jest.fn().mockResolvedValue(undefined),
+      },
+      outboxEvent: {
+        create: jest.fn().mockResolvedValue({ id: 'fraud-event' }),
+      },
+      smsMessage: { create: jest.fn() },
+    };
+    const prisma = {
+      idempotencyRecord: {
+        deleteMany: jest.fn().mockResolvedValue(undefined),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      card: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'card-old',
+          tenantId: 'tenant-id',
+          customerId: 'customer-id',
+          status: CardStatus.ACTIVE,
+          customer: {
+            status: CustomerStatus.ACTIVE,
+            branchId: 'branch-id',
+            phoneE164: '+2348012345678',
+          },
+        }),
+      },
+      customer: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'customer-id',
+          branchId: 'branch-id',
+          status: CustomerStatus.ACTIVE,
+          phoneE164: '+2348012345678',
+        }),
+      },
+      $transaction: jest.fn(
+        async (callback: (client: typeof tx) => Promise<unknown>) =>
+          callback(tx),
+      ),
+    };
+    const producerRoutingService = {
+      enabled: true,
+      routeInTransaction: jest.fn().mockResolvedValue('route-1'),
+    };
+    const service = new CardsService(
+      prisma as never,
+      auditStub() as never,
+      undefined,
+      undefined,
+      producerRoutingService as never,
+    );
+
+    await expect(
+      service.replaceCard(
+        'tenant-id',
+        actorStub(),
+        'card-old',
+        { serialNumber: 'CARD-NEW' },
+        'p3d-replace-key',
+      ),
+    ).resolves.toMatchObject({ serialNumber: 'CARD-NEW' });
+
+    expect(tx.smsMessage.create).not.toHaveBeenCalled();
+    expect(tx.outboxEvent.create).toHaveBeenCalledTimes(1);
+    const outboxCalls = tx.outboxEvent.create.mock.calls as unknown as Array<
+      [{ data: { eventType: string } }]
+    >;
+    expect(outboxCalls[0]?.[0].data.eventType).toBe('fraud.evaluate');
+    expect(producerRoutingService.routeInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        tenantId: 'tenant-id',
+        customerId: 'customer-id',
+        notificationType: 'card-replaced',
+        occurrenceId: 'card-new',
+      }),
+    );
+  });
+
   it('does not queue replacement side effects when the replacement transaction fails', async () => {
     const tx = {
       idempotencyRecord: {

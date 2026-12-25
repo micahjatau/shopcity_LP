@@ -33,6 +33,8 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { FraudModule } from './modules/fraud/fraud.module';
 import { CreditExpiryModule } from './modules/credit-expiry/credit-expiry.module';
 import { OutboxProcessingModule } from './modules/outbox-processing/outbox-processing.module';
+import { WhatsAppWebhooksModule } from './modules/notifications/whatsapp-webhooks.module';
+import { WhatsAppOperationsModule } from './modules/notifications/whatsapp-operations.module';
 import { ScheduledJobsModule } from './modules/scheduled-jobs/scheduled-jobs.module';
 
 @Module({
@@ -106,6 +108,8 @@ import { ScheduledJobsModule } from './modules/scheduled-jobs/scheduled-jobs.mod
     FraudModule,
     CreditExpiryModule,
     OutboxProcessingModule,
+    WhatsAppWebhooksModule,
+    WhatsAppOperationsModule,
     ScheduledJobsModule,
     ReportsModule,
     ApprovalsModule,

@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutboxEventStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { OUTBOX_RETRY_ATTEMPTS } from '../../jobs/outbox.constants';
 import { FraudService } from '../fraud/fraud.service';
 import { OutboxWorkerRuntime } from '../../jobs/outbox-worker.runtime';
+import { WhatsAppOutboxDispatchService } from './whatsapp-outbox-dispatch.service';
 
 const DEFAULT_BATCH_SIZE = 10;
 const MAX_BATCH_SIZE = 25;
@@ -27,7 +28,7 @@ type ClaimedBatch = {
 };
 
 export type ScheduledOutboxEventType =
-  'sms.send' | 'fraud.evaluate' | 'report.refresh';
+  'sms.send' | 'fraud.evaluate' | 'report.refresh' | 'whatsapp.send';
 
 @Injectable()
 export class OutboxProcessingService {
@@ -38,13 +39,19 @@ export class OutboxProcessingService {
     private readonly config: ConfigService,
     private readonly fraudService: FraudService,
     private readonly legacyHandler?: OutboxWorkerRuntime,
+    @Optional()
+    private readonly whatsappDispatcher?: WhatsAppOutboxDispatchService,
   ) {}
 
   async processBatch(
     eventType: ScheduledOutboxEventType = 'fraud.evaluate',
     now = new Date(),
   ): Promise<OutboxBatchResult> {
-    if (eventType === 'sms.send' && this.smsIsDisabled()) {
+    if (
+      (eventType === 'sms.send' && this.smsIsDisabled()) ||
+      (eventType === 'whatsapp.send' &&
+        this.config.get<boolean>('WHATSAPP_ENABLED') !== true)
+    ) {
       return { claimed: 0, completed: 0, retried: 0, deadLettered: 0 };
     }
 
@@ -78,6 +85,23 @@ export class OutboxProcessingService {
       try {
         if (eventType === 'fraud.evaluate') {
           await this.fraudService.processOutboxEvent(event.tenantId, event.id);
+        } else if (eventType === 'whatsapp.send') {
+          if (!this.whatsappDispatcher) {
+            throw new Error('WhatsApp dispatch processor is not configured');
+          }
+          await this.whatsappDispatcher.processOutboxEvent(event);
+          const finalState = await this.prisma.outboxEvent.findUnique({
+            where: { tenantId_id: { tenantId: event.tenantId, id: event.id } },
+            select: { status: true, processedAt: true, deadLetteredAt: true },
+          });
+          if (finalState?.deadLetteredAt) result.deadLettered += 1;
+          else if (
+            finalState?.processedAt ||
+            finalState?.status === OutboxEventStatus.COMPLETED
+          ) {
+            result.completed += 1;
+          }
+          continue;
         } else {
           if (!this.legacyHandler) {
             throw new Error(`No scheduled handler configured for ${eventType}`);
@@ -106,7 +130,20 @@ export class OutboxProcessingService {
           retryDelayMs,
           eventType,
         );
-        if (deadLettered) result.deadLettered += 1;
+        if (eventType === 'whatsapp.send') {
+          const state = await this.prisma.outboxEvent.findUnique({
+            where: { tenantId_id: { tenantId: event.tenantId, id: event.id } },
+            select: { status: true, processedAt: true, deadLetteredAt: true },
+          });
+          if (deadLettered || state?.deadLetteredAt) {
+            result.deadLettered += 1;
+          } else if (
+            state?.processedAt ||
+            state?.status === OutboxEventStatus.COMPLETED
+          ) {
+            result.completed += 1;
+          }
+        } else if (deadLettered) result.deadLettered += 1;
         else result.retried += 1;
         this.logger.warn(
           `Fraud outbox event ${event.id} failed (${safeErrorName(error)}).`,
@@ -254,6 +291,32 @@ export class OutboxProcessingService {
     retryDelayMs: number,
     eventType: ScheduledOutboxEventType,
   ): Promise<boolean> {
+    if (eventType === 'whatsapp.send') {
+      if (this.whatsappDispatcher) {
+        await this.whatsappDispatcher.quarantineOutboxEvent(event);
+      }
+      const now = new Date();
+      const quarantined = await this.prisma.outboxEvent.updateMany({
+        where: {
+          tenantId: event.tenantId,
+          id: event.id,
+          eventType: 'whatsapp.send',
+          processedAt: null,
+          deadLetteredAt: null,
+          status: {
+            in: [OutboxEventStatus.QUEUED, OutboxEventStatus.PUBLISHED],
+          },
+        },
+        data: {
+          status: OutboxEventStatus.FAILED,
+          deadLetteredAt: now,
+          nextAttemptAt: null,
+          failureCategory: 'whatsapp.dispatch_quarantined',
+        },
+      });
+      return quarantined.count === 1;
+    }
+
     const deadLetteredAt =
       (
         await this.prisma.outboxEvent.findUnique({

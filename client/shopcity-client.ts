@@ -175,6 +175,37 @@ export interface UpdateDeviceDto {
   rotateAttestationSecret?: boolean;
 }
 
+export type CustomerRegistrationNotificationIntentDtoChoice =
+  (typeof CustomerRegistrationNotificationIntentDtoChoice)[keyof typeof CustomerRegistrationNotificationIntentDtoChoice];
+
+export const CustomerRegistrationNotificationIntentDtoChoice = {
+  SMS: 'SMS',
+  WHATSAPP: 'WHATSAPP',
+  EMAIL: 'EMAIL',
+  NOT_SELECTED: 'NOT_SELECTED',
+} as const;
+
+export type CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem =
+  (typeof CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem)[keyof typeof CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem];
+
+export const CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem =
+  {
+    'earn-confirmed': 'earn-confirmed',
+    'redemption-confirmed': 'redemption-confirmed',
+    'transaction-reversed': 'transaction-reversed',
+    'balance-adjusted': 'balance-adjusted',
+    'card-replaced': 'card-replaced',
+    'credit-expiry-reminder-v1': 'credit-expiry-reminder-v1',
+  } as const;
+
+export interface CustomerRegistrationNotificationIntentDto {
+  choice: CustomerRegistrationNotificationIntentDtoChoice;
+  /** Intent only; server-side verified customer evidence remains required. */
+  whatsappConsent?: boolean;
+  /** Notification types for which separate SMS fallback authorization is requested. */
+  smsFallbackNotificationTypes?: CustomerRegistrationNotificationIntentDtoSmsFallbackNotificationTypesItem[];
+}
+
 export interface CreateCustomerDto {
   fullName: string;
   phone: string;
@@ -184,9 +215,54 @@ export interface CreateCustomerDto {
   loyaltyConsent: boolean;
   /** Optional consent to marketing messages */
   marketingOptIn: boolean;
+  /** Optional transactional notification intent; contains no authorization evidence or staff/tenant identity. */
+  notificationRegistration?: CustomerRegistrationNotificationIntentDto;
   isStaff?: boolean;
   email?: string;
   branchId?: string;
+}
+
+export type CustomerNotificationPreferenceChoiceDtoChoice =
+  (typeof CustomerNotificationPreferenceChoiceDtoChoice)[keyof typeof CustomerNotificationPreferenceChoiceDtoChoice];
+
+export const CustomerNotificationPreferenceChoiceDtoChoice = {
+  SMS: 'SMS',
+  WHATSAPP: 'WHATSAPP',
+  EMAIL: 'EMAIL',
+  NONE: 'NONE',
+} as const;
+
+export interface CustomerNotificationPreferenceChoiceDto {
+  choice: CustomerNotificationPreferenceChoiceDtoChoice;
+}
+
+export type UpdateCustomerNotificationPreferenceDtoChoice =
+  (typeof UpdateCustomerNotificationPreferenceDtoChoice)[keyof typeof UpdateCustomerNotificationPreferenceDtoChoice];
+
+export const UpdateCustomerNotificationPreferenceDtoChoice = {
+  SMS: 'SMS',
+  WHATSAPP: 'WHATSAPP',
+  EMAIL: 'EMAIL',
+  NONE: 'NONE',
+} as const;
+
+export interface UpdateCustomerNotificationPreferenceDto {
+  choice: UpdateCustomerNotificationPreferenceDtoChoice;
+  /**
+   * Current preference-event pointer, or null when no preference has been recorded.
+   * @nullable
+   */
+  expectedCurrentEventId: string | null;
+}
+
+export interface ReenrollWhatsAppConsentDto {
+  /** Current consent event pointer required to reject stale re-enrollment. */
+  expectedCurrentEventId: string;
+}
+
+export interface WithdrawWhatsAppConsentDto {
+  /** Current consent event pointer used to reject stale withdrawal attempts. */
+  expectedCurrentEventId: string;
 }
 
 export interface WithdrawCustomerMarketingPreferenceDto {
@@ -328,6 +404,114 @@ export const FraudFlagDecisionDtoDecision = {
 export interface FraudFlagDecisionDto {
   decision: FraudFlagDecisionDtoDecision;
   reason: string;
+}
+
+export type ApproveWhatsAppPolicyDtoPolicyType =
+  (typeof ApproveWhatsAppPolicyDtoPolicyType)[keyof typeof ApproveWhatsAppPolicyDtoPolicyType];
+
+export const ApproveWhatsAppPolicyDtoPolicyType = {
+  OPERATIONS_ACCESS: 'OPERATIONS_ACCESS',
+  CAPACITY: 'CAPACITY',
+  RETENTION: 'RETENTION',
+  SPEND: 'SPEND',
+} as const;
+
+export type ApproveWhatsAppPolicyDtoScopeType =
+  (typeof ApproveWhatsAppPolicyDtoScopeType)[keyof typeof ApproveWhatsAppPolicyDtoScopeType];
+
+export const ApproveWhatsAppPolicyDtoScopeType = {
+  TENANT: 'TENANT',
+} as const;
+
+export type ApproveWhatsAppPolicyDtoPolicyDocument = { [key: string]: unknown };
+
+/**
+ * Expected active policy version, or null when none is active.
+ * @nullable
+ */
+export type ApproveWhatsAppPolicyDtoExpectedCurrentVersion = {
+  [key: string]: unknown;
+} | null;
+
+export interface ApproveWhatsAppPolicyDto {
+  policyType: ApproveWhatsAppPolicyDtoPolicyType;
+  scopeType: ApproveWhatsAppPolicyDtoScopeType;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ */
+  version: string;
+  policyDocument: ApproveWhatsAppPolicyDtoPolicyDocument;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$ */
+  sourceReference: string;
+  /** @pattern ^[A-Z][A-Z0-9_]{2,63}$ */
+  reasonCode: string;
+  /**
+   * Expected active policy version, or null when none is active.
+   * @nullable
+   */
+  expectedCurrentVersion: ApproveWhatsAppPolicyDtoExpectedCurrentVersion;
+  effectiveUntil?: string;
+}
+
+export interface ReconcileWhatsAppSpendActualDto {
+  /** @minimum 1 */
+  expectedRevision: number;
+  /** @pattern ^(0|[1-9][0-9]{0,17})$ */
+  actualChargeMinorUnits: string;
+  /** @pattern ^[A-Z]{3}$ */
+  currency: string;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$ */
+  sourceEventReference: string;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ */
+  sourceVersion: string;
+  /** @pattern ^[A-Z][A-Z0-9_]{2,63}$ */
+  reasonCode: string;
+}
+
+export interface RevokeWhatsAppPolicyDto {
+  /** @minimum 1 */
+  expectedRevision: number;
+  /** @pattern ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$ */
+  sourceReference: string;
+  /** @pattern ^[A-Z][A-Z0-9_]{2,63}$ */
+  reasonCode: string;
+}
+
+export type UpdateWhatsAppDispatchControlDtoReasonCode =
+  (typeof UpdateWhatsAppDispatchControlDtoReasonCode)[keyof typeof UpdateWhatsAppDispatchControlDtoReasonCode];
+
+export const UpdateWhatsAppDispatchControlDtoReasonCode = {
+  EMERGENCY_ACTION: 'EMERGENCY_ACTION',
+  CAPACITY_CONTAINMENT: 'CAPACITY_CONTAINMENT',
+  CREDENTIAL_CONCERN: 'CREDENTIAL_CONCERN',
+  TEMPLATE_CONCERN: 'TEMPLATE_CONCERN',
+  POLICY_PAUSE: 'POLICY_PAUSE',
+  OTHER: 'OTHER',
+} as const;
+
+export interface UpdateWhatsAppDispatchControlDto {
+  /** Tenant integration dispatch setting; global gate remains authoritative. */
+  enabled: boolean;
+  /**
+   * Current append-only control-event revision from the overview response.
+   * @minimum 0
+   */
+  expectedRevision: number;
+  reasonCode: UpdateWhatsAppDispatchControlDtoReasonCode;
+}
+
+/**
+ * Select exactly one configured-size webhook inbox batch to process.
+ */
+export type RunWhatsAppWebhookReconciliationDtoPhase =
+  (typeof RunWhatsAppWebhookReconciliationDtoPhase)[keyof typeof RunWhatsAppWebhookReconciliationDtoPhase];
+
+export const RunWhatsAppWebhookReconciliationDtoPhase = {
+  PENDING: 'PENDING',
+  UNMATCHED: 'UNMATCHED',
+} as const;
+
+export interface RunWhatsAppWebhookReconciliationDto {
+  /** Select exactly one configured-size webhook inbox batch to process. */
+  phase: RunWhatsAppWebhookReconciliationDtoPhase;
 }
 
 export interface UpdatePolicyConfigurationDto {
@@ -7746,6 +7930,1631 @@ export type CustomersControllerCreateCustomerV1503 = {
   meta: CustomersControllerCreateCustomerV1503Meta;
 };
 
+export type CustomersControllerRegistrationNotificationCaptureStatusV1200Data =
+  {
+    registrationNotificationCaptureAvailable: boolean;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1200Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1200 = {
+  success: boolean;
+  data: CustomersControllerRegistrationNotificationCaptureStatusV1200Data;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1400Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1400ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1400Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1400 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1400Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1401Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1401ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1401Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1401 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1401Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1403Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1403ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1403Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1403 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1403Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1404Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1404ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1404Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1404 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1404Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1409Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1409ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1409Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1409 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1409Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1422Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1422ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1422Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1422 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1422Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1429Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1429ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1429Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1429 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1429Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerRegistrationNotificationCaptureStatusV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1503Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerRegistrationNotificationCaptureStatusV1503ErrorDetails;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1503Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerRegistrationNotificationCaptureStatusV1503 = {
+  success: boolean;
+  error: CustomersControllerRegistrationNotificationCaptureStatusV1503Error;
+  meta: CustomersControllerRegistrationNotificationCaptureStatusV1503Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1200DataPreferenceChannel =
+  | (typeof CustomersControllerGetCustomerNotificationPreferencesV1200DataPreferenceChannel)[keyof typeof CustomersControllerGetCustomerNotificationPreferencesV1200DataPreferenceChannel]
+  | null;
+
+export const CustomersControllerGetCustomerNotificationPreferencesV1200DataPreferenceChannel =
+  {
+    SMS: 'SMS',
+    WHATSAPP: 'WHATSAPP',
+    EMAIL: 'EMAIL',
+    NONE: 'NONE',
+  } as const;
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1200DataPreference =
+  {
+    /** @nullable */
+    channel: CustomersControllerGetCustomerNotificationPreferencesV1200DataPreferenceChannel;
+    version: number;
+    /** @nullable */
+    source: string | null;
+    /** @nullable */
+    currentEventId: string | null;
+  } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsentStatus =
+  (typeof CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsentStatus)[keyof typeof CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsentStatus];
+
+export const CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsentStatus =
+  {
+    ABSENT: 'ABSENT',
+    ACTIVE: 'ACTIVE',
+    WITHDRAWN: 'WITHDRAWN',
+    SUPERSEDED: 'SUPERSEDED',
+  } as const;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsent =
+  {
+    status: CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsentStatus;
+    authorized: boolean;
+    /** @nullable */
+    currentEventId: string | null;
+  };
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1200Data = {
+  /** @nullable */
+  preference: CustomersControllerGetCustomerNotificationPreferencesV1200DataPreference;
+  whatsappConsent: CustomersControllerGetCustomerNotificationPreferencesV1200DataWhatsappConsent;
+  whatsappWithdrawalAvailable: boolean;
+  customerPreferenceCaptureAvailable: boolean;
+  existingCustomerEnrollmentAvailable: boolean;
+  whatsappReenrollmentAvailable: boolean;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1200 = {
+  success: boolean;
+  data: CustomersControllerGetCustomerNotificationPreferencesV1200Data;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1400ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1400 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1400Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1401ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1401 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1401Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1403ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1403 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1403Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1404ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1404 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1404Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1409ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1409 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1409Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1422ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1422 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1422Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1429ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1429 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1429Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerGetCustomerNotificationPreferencesV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerGetCustomerNotificationPreferencesV1503ErrorDetails;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerGetCustomerNotificationPreferencesV1503 = {
+  success: boolean;
+  error: CustomersControllerGetCustomerNotificationPreferencesV1503Error;
+  meta: CustomersControllerGetCustomerNotificationPreferencesV1503Meta;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200DataStatus =
+  (typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataStatus)[keyof typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataStatus];
+
+export const CustomersControllerUpdateCustomerNotificationPreferenceV1200DataStatus =
+  {
+    APPLIED: 'APPLIED',
+    ALREADY_APPLIED: 'ALREADY_APPLIED',
+  } as const;
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200DataPreferenceChannel =
+  | (typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataPreferenceChannel)[keyof typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataPreferenceChannel]
+  | null;
+
+export const CustomersControllerUpdateCustomerNotificationPreferenceV1200DataPreferenceChannel =
+  {
+    SMS: 'SMS',
+    WHATSAPP: 'WHATSAPP',
+    EMAIL: 'EMAIL',
+    NONE: 'NONE',
+  } as const;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200DataConsentStatus =
+  (typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataConsentStatus)[keyof typeof CustomersControllerUpdateCustomerNotificationPreferenceV1200DataConsentStatus];
+
+export const CustomersControllerUpdateCustomerNotificationPreferenceV1200DataConsentStatus =
+  {
+    ABSENT: 'ABSENT',
+    ACTIVE: 'ACTIVE',
+    WITHDRAWN: 'WITHDRAWN',
+    SUPERSEDED: 'SUPERSEDED',
+  } as const;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200Data = {
+  status: CustomersControllerUpdateCustomerNotificationPreferenceV1200DataStatus;
+  /** @nullable */
+  preferenceChannel: CustomersControllerUpdateCustomerNotificationPreferenceV1200DataPreferenceChannel;
+  consentStatus: CustomersControllerUpdateCustomerNotificationPreferenceV1200DataConsentStatus;
+  /** @nullable */
+  consentEventId?: string | null;
+  /** @minimum 0 */
+  reconciliationRequiredCount: number;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1200 = {
+  success: boolean;
+  data: CustomersControllerUpdateCustomerNotificationPreferenceV1200Data;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1400Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1400ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1400 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1400Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1401Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1401ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1401 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1401Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1403Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1403ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1403 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1403Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1404Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1404ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1404 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1404Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1409Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1409ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1409 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1409Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1422Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1422ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1422 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1422Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1429Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1429ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1429 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1429Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1503Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerUpdateCustomerNotificationPreferenceV1503ErrorDetails;
+  };
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerUpdateCustomerNotificationPreferenceV1503 = {
+  success: boolean;
+  error: CustomersControllerUpdateCustomerNotificationPreferenceV1503Error;
+  meta: CustomersControllerUpdateCustomerNotificationPreferenceV1503Meta;
+};
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataStatus =
+  (typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataStatus)[keyof typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataStatus];
+
+export const CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataStatus =
+  {
+    APPLIED: 'APPLIED',
+    ALREADY_APPLIED: 'ALREADY_APPLIED',
+  } as const;
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataPreferenceChannel =
+  | (typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataPreferenceChannel)[keyof typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataPreferenceChannel]
+  | null;
+
+export const CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataPreferenceChannel =
+  {
+    SMS: 'SMS',
+    WHATSAPP: 'WHATSAPP',
+    EMAIL: 'EMAIL',
+    NONE: 'NONE',
+  } as const;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataConsentStatus =
+  (typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataConsentStatus)[keyof typeof CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataConsentStatus];
+
+export const CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataConsentStatus =
+  {
+    ABSENT: 'ABSENT',
+    ACTIVE: 'ACTIVE',
+    WITHDRAWN: 'WITHDRAWN',
+    SUPERSEDED: 'SUPERSEDED',
+  } as const;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200Data =
+  {
+    status: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataStatus;
+    /** @nullable */
+    preferenceChannel: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataPreferenceChannel;
+    consentStatus: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200DataConsentStatus;
+    /** @nullable */
+    consentEventId?: string | null;
+    /** @minimum 0 */
+    reconciliationRequiredCount: number;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200 =
+  {
+    success: boolean;
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200Data;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429Meta;
+  };
+
+/**
+ * @nullable
+ */
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503Error =
+  {
+    statusCode: number;
+    code: string;
+    message: string;
+    /** @nullable */
+    details?: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503ErrorDetails;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503Meta =
+  {
+    timestamp: string;
+    path: string;
+    requestId: string;
+  };
+
+export type CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503 =
+  {
+    success: boolean;
+    error: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503Error;
+    meta: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503Meta;
+  };
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200DataStatus =
+  (typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataStatus)[keyof typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataStatus];
+
+export const CustomersControllerReenrollCustomerWhatsAppConsentV1200DataStatus =
+  {
+    APPLIED: 'APPLIED',
+    ALREADY_APPLIED: 'ALREADY_APPLIED',
+  } as const;
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200DataPreferenceChannel =
+  | (typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataPreferenceChannel)[keyof typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataPreferenceChannel]
+  | null;
+
+export const CustomersControllerReenrollCustomerWhatsAppConsentV1200DataPreferenceChannel =
+  {
+    SMS: 'SMS',
+    WHATSAPP: 'WHATSAPP',
+    EMAIL: 'EMAIL',
+    NONE: 'NONE',
+  } as const;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200DataConsentStatus =
+  (typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataConsentStatus)[keyof typeof CustomersControllerReenrollCustomerWhatsAppConsentV1200DataConsentStatus];
+
+export const CustomersControllerReenrollCustomerWhatsAppConsentV1200DataConsentStatus =
+  {
+    ABSENT: 'ABSENT',
+    ACTIVE: 'ACTIVE',
+    WITHDRAWN: 'WITHDRAWN',
+    SUPERSEDED: 'SUPERSEDED',
+  } as const;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200Data = {
+  status: CustomersControllerReenrollCustomerWhatsAppConsentV1200DataStatus;
+  /** @nullable */
+  preferenceChannel: CustomersControllerReenrollCustomerWhatsAppConsentV1200DataPreferenceChannel;
+  consentStatus: CustomersControllerReenrollCustomerWhatsAppConsentV1200DataConsentStatus;
+  consentEventId: string;
+  /** @minimum 0 */
+  reconciliationRequiredCount: number;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1200 = {
+  success: boolean;
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1200Data;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1400ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1400 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1400Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1401ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1401 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1401Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1403ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1403 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1403Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1404ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1404 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1404Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1409ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1409 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1409Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1422ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1422 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1422Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1429ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1429 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1429Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerReenrollCustomerWhatsAppConsentV1503ErrorDetails;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerReenrollCustomerWhatsAppConsentV1503 = {
+  success: boolean;
+  error: CustomersControllerReenrollCustomerWhatsAppConsentV1503Error;
+  meta: CustomersControllerReenrollCustomerWhatsAppConsentV1503Meta;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1200DataStatus =
+  (typeof CustomersControllerWithdrawWhatsAppConsentV1200DataStatus)[keyof typeof CustomersControllerWithdrawWhatsAppConsentV1200DataStatus];
+
+export const CustomersControllerWithdrawWhatsAppConsentV1200DataStatus = {
+  APPLIED: 'APPLIED',
+  ALREADY_APPLIED: 'ALREADY_APPLIED',
+} as const;
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1200DataPreferenceChannel =
+  | (typeof CustomersControllerWithdrawWhatsAppConsentV1200DataPreferenceChannel)[keyof typeof CustomersControllerWithdrawWhatsAppConsentV1200DataPreferenceChannel]
+  | null;
+
+export const CustomersControllerWithdrawWhatsAppConsentV1200DataPreferenceChannel =
+  {
+    SMS: 'SMS',
+    WHATSAPP: 'WHATSAPP',
+    EMAIL: 'EMAIL',
+    NONE: 'NONE',
+  } as const;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1200DataConsentStatus =
+  (typeof CustomersControllerWithdrawWhatsAppConsentV1200DataConsentStatus)[keyof typeof CustomersControllerWithdrawWhatsAppConsentV1200DataConsentStatus];
+
+export const CustomersControllerWithdrawWhatsAppConsentV1200DataConsentStatus =
+  {
+    ABSENT: 'ABSENT',
+    ACTIVE: 'ACTIVE',
+    WITHDRAWN: 'WITHDRAWN',
+    SUPERSEDED: 'SUPERSEDED',
+  } as const;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1200Data = {
+  status: CustomersControllerWithdrawWhatsAppConsentV1200DataStatus;
+  /** @nullable */
+  preferenceChannel: CustomersControllerWithdrawWhatsAppConsentV1200DataPreferenceChannel;
+  consentStatus: CustomersControllerWithdrawWhatsAppConsentV1200DataConsentStatus;
+  /** @nullable */
+  consentEventId?: string | null;
+  /** @minimum 0 */
+  reconciliationRequiredCount: number;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1200 = {
+  success: boolean;
+  data: CustomersControllerWithdrawWhatsAppConsentV1200Data;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1400ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1400 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1400Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1401ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1401 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1401Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1403ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1403 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1403Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1404ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1404 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1404Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1409ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1409 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1409Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1422ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1422 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1422Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1429ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1429 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1429Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type CustomersControllerWithdrawWhatsAppConsentV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type CustomersControllerWithdrawWhatsAppConsentV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: CustomersControllerWithdrawWhatsAppConsentV1503ErrorDetails;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type CustomersControllerWithdrawWhatsAppConsentV1503 = {
+  success: boolean;
+  error: CustomersControllerWithdrawWhatsAppConsentV1503Error;
+  meta: CustomersControllerWithdrawWhatsAppConsentV1503Meta;
+};
+
 export type CustomersControllerGetCustomerProfileProjectionV1200DataSourceErrorsItem =
   (typeof CustomersControllerGetCustomerProfileProjectionV1200DataSourceErrorsItem)[keyof typeof CustomersControllerGetCustomerProfileProjectionV1200DataSourceErrorsItem];
 
@@ -11602,22 +13411,16 @@ export type ReceiptsControllerRejectReceiptV1503 = {
 export type ApprovalsControllerListApprovalsV1Params = {
   limit: string;
   cursor: string;
-  /**
-   * Filter before cursor pagination; APPROVED includes executed approvals.
-   */
+  /** Filter before cursor pagination; APPROVED includes executed approvals. */
   status?: ApprovalsControllerListApprovalsV1Status;
-  /**
-   * When true, include exact selected-category and pre-search scope totals plus per-category counts; all counts are independent of cursor pagination.
-   */
+  /** When true, include exact selected-category and pre-search scope totals plus per-category counts; all counts are independent of cursor pagination. */
   includeTotalCount?: boolean;
   /**
    * Search approval fields within the caller’s authorized scope before cursor pagination; any status filter is applied as well.
    * @maxLength 100
    */
   search?: string;
-  /**
-   * Filter by category before cursor pagination. Category counts, when requested, remain independent of this filter.
-   */
+  /** Filter by category before cursor pagination. Category counts, when requested, remain independent of this filter. */
   category?: ApprovalsControllerListApprovalsV1Category;
 };
 
@@ -12536,9 +14339,7 @@ export type LoyaltyControllerEarnV1503 = {
 };
 
 export type LoyaltyControllerSearchTransactionsByReceiptV1Params = {
-  /**
-   * Optional exact receipt-number filter; omitted to list the branch
-   */
+  /** Optional exact receipt-number filter; omitted to list the branch */
   receiptNumber?: string;
   limit?: number;
   cursor?: string;
@@ -17047,17 +18848,11 @@ export type ReportsControllerListCustomerPerformanceV1503 = {
 };
 
 export type ReportsControllerListCashierTodayV1Params = {
-  /**
-   * Optional stable customer ID filter within the cashier scope
-   */
+  /** Optional stable customer ID filter within the cashier scope */
   customerId?: string;
-  /**
-   * One-based page number within today’s cashier activity
-   */
+  /** One-based page number within today’s cashier activity */
   page?: number;
-  /**
-   * Maximum number of rows per page, capped at 10
-   */
+  /** Maximum number of rows per page, capped at 10 */
   limit?: number;
 };
 
@@ -18864,9 +20659,7 @@ export type ReportsControllerGetPilotOperationsSummaryV1503 = {
 };
 
 export type ReportsControllerGetPilotOperationsHistoryV1Params = {
-  /**
-   * Hourly history window; defaults to 7d
-   */
+  /** Hourly history window; defaults to 7d */
   window?: ReportsControllerGetPilotOperationsHistoryV1Window;
 };
 
@@ -20095,15 +21888,2179 @@ export type ReportsControllerRefreshSupervisorDashboardV1503 = {
 };
 
 export type NotificationsControllerListTransactionSmsV1Params = {
-  /**
-   * @minimum 1
-   */
+  /** @minimum 1 */
   page?: number;
   /**
    * @minimum 1
    * @maximum 100
    */
   limit?: number;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200DataReleaseAuthorization =
+  (typeof WhatsAppOperationsControllerOverviewV1200DataReleaseAuthorization)[keyof typeof WhatsAppOperationsControllerOverviewV1200DataReleaseAuthorization];
+
+export const WhatsAppOperationsControllerOverviewV1200DataReleaseAuthorization =
+  {
+    NOT_GRANTED_BY_THIS_CHECK: 'NOT_GRANTED_BY_THIS_CHECK',
+  } as const;
+
+export type WhatsAppOperationsControllerOverviewV1200DataIntegrationsItem = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200DataQueues = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200DataWebhooks = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200Data = {
+  globalDispatchEnabled: boolean;
+  releaseAuthorization: WhatsAppOperationsControllerOverviewV1200DataReleaseAuthorization;
+  integrations: WhatsAppOperationsControllerOverviewV1200DataIntegrationsItem[];
+  queues: WhatsAppOperationsControllerOverviewV1200DataQueues;
+  webhooks: WhatsAppOperationsControllerOverviewV1200DataWebhooks;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerOverviewV1200Data;
+  meta: WhatsAppOperationsControllerOverviewV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1400Error;
+  meta: WhatsAppOperationsControllerOverviewV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1401Error;
+  meta: WhatsAppOperationsControllerOverviewV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1403Error;
+  meta: WhatsAppOperationsControllerOverviewV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1404Error;
+  meta: WhatsAppOperationsControllerOverviewV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1409Error;
+  meta: WhatsAppOperationsControllerOverviewV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1422Error;
+  meta: WhatsAppOperationsControllerOverviewV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1429Error;
+  meta: WhatsAppOperationsControllerOverviewV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerOverviewV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerOverviewV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerOverviewV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerOverviewV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerOverviewV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerOverviewV1503Error;
+  meta: WhatsAppOperationsControllerOverviewV1503Meta;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1201DataStatus =
+  (typeof WhatsAppOperationsControllerApprovePolicyV1201DataStatus)[keyof typeof WhatsAppOperationsControllerApprovePolicyV1201DataStatus];
+
+export const WhatsAppOperationsControllerApprovePolicyV1201DataStatus = {
+  APPROVED: 'APPROVED',
+} as const;
+
+export type WhatsAppOperationsControllerApprovePolicyV1201Data = {
+  policyId: string;
+  version: string;
+  status: WhatsAppOperationsControllerApprovePolicyV1201DataStatus;
+  /** @minimum 1 */
+  revision: number;
+  effectiveFrom: string;
+  /** @nullable */
+  effectiveUntil?: string | null;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1201Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1201 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerApprovePolicyV1201Data;
+  meta: WhatsAppOperationsControllerApprovePolicyV1201Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1400Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1401Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1403Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1404Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1409Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1422Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1429Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerApprovePolicyV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerApprovePolicyV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerApprovePolicyV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerApprovePolicyV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerApprovePolicyV1503Error;
+  meta: WhatsAppOperationsControllerApprovePolicyV1503Meta;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1200DataPoliciesItem = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1200Data = {
+  policies: WhatsAppOperationsControllerPolicyHistoryV1200DataPoliciesItem[];
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerPolicyHistoryV1200Data;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1400Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1401Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1403Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1404Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1409Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1422Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1429Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerPolicyHistoryV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerPolicyHistoryV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerPolicyHistoryV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerPolicyHistoryV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerPolicyHistoryV1503Error;
+  meta: WhatsAppOperationsControllerPolicyHistoryV1503Meta;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1200DataReservation = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1200DataEventsItem = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1200Data = {
+  reservation: WhatsAppOperationsControllerSpendHistoryV1200DataReservation;
+  events: WhatsAppOperationsControllerSpendHistoryV1200DataEventsItem[];
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerSpendHistoryV1200Data;
+  meta: WhatsAppOperationsControllerSpendHistoryV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1400Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1401Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1403Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1404Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1409Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1422Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1429Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerSpendHistoryV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerSpendHistoryV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerSpendHistoryV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerSpendHistoryV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerSpendHistoryV1503Error;
+  meta: WhatsAppOperationsControllerSpendHistoryV1503Meta;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1201DataStatus =
+  (typeof WhatsAppOperationsControllerReconcileActualSpendV1201DataStatus)[keyof typeof WhatsAppOperationsControllerReconcileActualSpendV1201DataStatus];
+
+export const WhatsAppOperationsControllerReconcileActualSpendV1201DataStatus = {
+  ACTUAL_RECONCILED: 'ACTUAL_RECONCILED',
+} as const;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1201Data = {
+  reservationId: string;
+  status: WhatsAppOperationsControllerReconcileActualSpendV1201DataStatus;
+  /** @minimum 1 */
+  revision: number;
+  changed: boolean;
+  hardLimitExceeded: boolean;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1201Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1201 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerReconcileActualSpendV1201Data;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1201Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1400Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1401Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1403Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1404Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1409Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1422Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1429Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerReconcileActualSpendV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerReconcileActualSpendV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerReconcileActualSpendV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerReconcileActualSpendV1503Error;
+  meta: WhatsAppOperationsControllerReconcileActualSpendV1503Meta;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1201DataStatus =
+  (typeof WhatsAppOperationsControllerRevokePolicyV1201DataStatus)[keyof typeof WhatsAppOperationsControllerRevokePolicyV1201DataStatus];
+
+export const WhatsAppOperationsControllerRevokePolicyV1201DataStatus = {
+  REVOKED: 'REVOKED',
+} as const;
+
+export type WhatsAppOperationsControllerRevokePolicyV1201Data = {
+  policyId: string;
+  status: WhatsAppOperationsControllerRevokePolicyV1201DataStatus;
+  /** @minimum 2 */
+  revision: number;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1201Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1201 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerRevokePolicyV1201Data;
+  meta: WhatsAppOperationsControllerRevokePolicyV1201Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1400Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1401Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1403Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1404Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1409Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1422Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1429Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRevokePolicyV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerRevokePolicyV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRevokePolicyV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRevokePolicyV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRevokePolicyV1503Error;
+  meta: WhatsAppOperationsControllerRevokePolicyV1503Meta;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1200Data = {
+  changed: boolean;
+  enabled: boolean;
+  /** @minimum 0 */
+  revision: number;
+  globalDispatchEnabled: boolean;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1200Data;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1400Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1401Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1403Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1404Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1409Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1422Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1429Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerUpdateDispatchControlV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerUpdateDispatchControlV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerUpdateDispatchControlV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerUpdateDispatchControlV1503Error;
+  meta: WhatsAppOperationsControllerUpdateDispatchControlV1503Meta;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1200DataPhase =
+  (typeof WhatsAppOperationsControllerRunWebhookReconciliationV1200DataPhase)[keyof typeof WhatsAppOperationsControllerRunWebhookReconciliationV1200DataPhase];
+
+export const WhatsAppOperationsControllerRunWebhookReconciliationV1200DataPhase =
+  {
+    PENDING: 'PENDING',
+    UNMATCHED: 'UNMATCHED',
+  } as const;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1200Data = {
+  requestId: string;
+  phase: WhatsAppOperationsControllerRunWebhookReconciliationV1200DataPhase;
+  /** @minimum 0 */
+  processed: number;
+  /** @minimum 0 */
+  unresolved: number;
+  /** @minimum 0 */
+  conflicts: number;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerRunWebhookReconciliationV1200Data;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1400ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1400Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1401ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1401Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1403ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1403Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1404ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1404Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1409ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1409Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1422ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1422Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1429ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1429Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1503ErrorDetails =
+  { [key: string]: unknown } | null;
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerRunWebhookReconciliationV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerRunWebhookReconciliationV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerRunWebhookReconciliationV1503Error;
+  meta: WhatsAppOperationsControllerRunWebhookReconciliationV1503Meta;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1200DataEventsItem = {
+  [key: string]: unknown;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1200DataAuditTransitionsItem =
+  { [key: string]: unknown };
+
+export type WhatsAppOperationsControllerControlHistoryV1200Data = {
+  events: WhatsAppOperationsControllerControlHistoryV1200DataEventsItem[];
+  auditTransitions: WhatsAppOperationsControllerControlHistoryV1200DataAuditTransitionsItem[];
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1200 = {
+  success: boolean;
+  data: WhatsAppOperationsControllerControlHistoryV1200Data;
+  meta: WhatsAppOperationsControllerControlHistoryV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1400ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1400 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1400Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1401ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1401 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1401Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1403ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1403 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1403Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1404ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1404 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1404Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1409ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1409 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1409Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1422ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1422 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1422Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1429ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1429 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1429Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppOperationsControllerControlHistoryV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppOperationsControllerControlHistoryV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppOperationsControllerControlHistoryV1503ErrorDetails;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppOperationsControllerControlHistoryV1503 = {
+  success: boolean;
+  error: WhatsAppOperationsControllerControlHistoryV1503Error;
+  meta: WhatsAppOperationsControllerControlHistoryV1503Meta;
 };
 
 export type ConfigurationControllerGetPublicConfigV1200DataTenant = {
@@ -21054,6 +25011,44 @@ export type ConfigurationControllerGetOperationalConfigV1503 = {
   meta: ConfigurationControllerGetOperationalConfigV1503Meta;
 };
 
+const getHeaders = (
+  ...sources: (
+    | RequestInit['headers']
+    | Record<
+        string,
+        string | number | boolean | bigint | readonly string[] | undefined
+      >
+  )[]
+) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries =
+      source instanceof Headers
+        ? source.entries()
+        : Symbol.iterator in source
+          ? Array.from(
+              source as Iterable<Iterable<string>>,
+              (entry) => Array.from(entry) as [string, string],
+            )
+          : Object.entries<
+              string | number | boolean | bigint | readonly string[] | undefined
+            >(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase()))
+        layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<
+    RequestInit['headers'],
+    Record<string, unknown>
+  >;
+};
+
 export type appControllerGetHelloV1Response200 = {
   data: AppControllerGetHelloV1200;
   status: 200;
@@ -21411,21 +25406,13 @@ export const authControllerRequestPasswordRecoveryV1 = async (
   passwordRecoveryRequestDto: PasswordRecoveryRequestDto,
   options?: RequestInit,
 ): Promise<authControllerRequestPasswordRecoveryV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAuthControllerRequestPasswordRecoveryV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(passwordRecoveryRequestDto),
   });
 
@@ -21519,21 +25506,13 @@ export const authControllerCompletePasswordRecoveryV1 = async (
   passwordRecoveryCompleteDto: PasswordRecoveryCompleteDto,
   options?: RequestInit,
 ): Promise<authControllerCompletePasswordRecoveryV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAuthControllerCompletePasswordRecoveryV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(passwordRecoveryCompleteDto),
   });
 
@@ -21632,21 +25611,13 @@ export const authControllerLoginV1 = async (
   loginDto: LoginDto,
   options?: RequestInit,
 ): Promise<authControllerLoginV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAuthControllerLoginV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(loginDto),
   });
 
@@ -21740,21 +25711,13 @@ export const authControllerCompleteCashierLoginV1 = async (
   cashierLoginCompleteDto: CashierLoginCompleteDto,
   options?: RequestInit,
 ): Promise<authControllerCompleteCashierLoginV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAuthControllerCompleteCashierLoginV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(cashierLoginCompleteDto),
   });
 
@@ -21848,21 +25811,13 @@ export const authControllerSmokeSessionV1 = async (
   smokeSessionBootstrapDto: SmokeSessionBootstrapDto,
   options?: RequestInit,
 ): Promise<authControllerSmokeSessionV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAuthControllerSmokeSessionV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(smokeSessionBootstrapDto),
   });
 
@@ -22434,21 +26389,13 @@ export const usersControllerCreateUserV1 = async (
   createUserDto: CreateUserDto,
   options?: RequestInit,
 ): Promise<usersControllerCreateUserV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getUsersControllerCreateUserV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createUserDto),
   });
 
@@ -22650,21 +26597,13 @@ export const usersControllerUpdateRoleV1 = async (
   updateUserRoleDto: UpdateUserRoleDto,
   options?: RequestInit,
 ): Promise<usersControllerUpdateRoleV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getUsersControllerUpdateRoleV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateUserRoleDto),
   });
 
@@ -22758,21 +26697,13 @@ export const usersControllerUpdateStatusV1 = async (
   updateUserStatusDto: UpdateUserStatusDto,
   options?: RequestInit,
 ): Promise<usersControllerUpdateStatusV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getUsersControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateUserStatusDto),
   });
 
@@ -22959,21 +26890,13 @@ export const branchesControllerCreateBranchV1 = async (
   createBranchDto: CreateBranchDto,
   options?: RequestInit,
 ): Promise<branchesControllerCreateBranchV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getBranchesControllerCreateBranchV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createBranchDto),
   });
 
@@ -23067,21 +26990,13 @@ export const branchesControllerUpdateBranchV1 = async (
   updateBranchDto: UpdateBranchDto,
   options?: RequestInit,
 ): Promise<branchesControllerUpdateBranchV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getBranchesControllerUpdateBranchV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateBranchDto),
   });
 
@@ -23267,21 +27182,13 @@ export const branchesControllerCreateDeviceV1 = async (
   createDeviceDto: CreateDeviceDto,
   options?: RequestInit,
 ): Promise<branchesControllerCreateDeviceV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getBranchesControllerCreateDeviceV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createDeviceDto),
   });
 
@@ -23668,23 +27575,15 @@ export const branchesControllerCompleteDeviceEnrollmentV1 = async (
   completeDeviceEnrollmentDto: CompleteDeviceEnrollmentDto,
   options?: RequestInit,
 ): Promise<branchesControllerCompleteDeviceEnrollmentV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(
     getBranchesControllerCompleteDeviceEnrollmentV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
       body: JSON.stringify(completeDeviceEnrollmentDto),
     },
   );
@@ -23973,21 +27872,13 @@ export const branchesControllerUpdateDeviceV1 = async (
   updateDeviceDto: UpdateDeviceDto,
   options?: RequestInit,
 ): Promise<branchesControllerUpdateDeviceV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getBranchesControllerUpdateDeviceV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateDeviceDto),
   });
 
@@ -24189,21 +28080,13 @@ export const customersControllerCreateCustomerV1 = async (
   createCustomerDto: CreateCustomerDto,
   options?: RequestInit,
 ): Promise<customersControllerCreateCustomerV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCustomersControllerCreateCustomerV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createCustomerDto),
   });
 
@@ -24217,6 +28100,666 @@ export const customersControllerCreateCustomerV1 = async (
     status: res.status,
     headers: res.headers,
   } as customersControllerCreateCustomerV1Response;
+};
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response200 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1200;
+    status: 200;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response400 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1400;
+    status: 400;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response401 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1401;
+    status: 401;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response403 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1403;
+    status: 403;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response404 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1404;
+    status: 404;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response409 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1409;
+    status: 409;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response422 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1422;
+    status: 422;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response429 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1429;
+    status: 429;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response503 =
+  {
+    data: CustomersControllerRegistrationNotificationCaptureStatusV1503;
+    status: 503;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1ResponseSuccess =
+  customersControllerRegistrationNotificationCaptureStatusV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerRegistrationNotificationCaptureStatusV1ResponseError =
+  (
+    | customersControllerRegistrationNotificationCaptureStatusV1Response400
+    | customersControllerRegistrationNotificationCaptureStatusV1Response401
+    | customersControllerRegistrationNotificationCaptureStatusV1Response403
+    | customersControllerRegistrationNotificationCaptureStatusV1Response404
+    | customersControllerRegistrationNotificationCaptureStatusV1Response409
+    | customersControllerRegistrationNotificationCaptureStatusV1Response422
+    | customersControllerRegistrationNotificationCaptureStatusV1Response429
+    | customersControllerRegistrationNotificationCaptureStatusV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type customersControllerRegistrationNotificationCaptureStatusV1Response =
+  | customersControllerRegistrationNotificationCaptureStatusV1ResponseSuccess
+  | customersControllerRegistrationNotificationCaptureStatusV1ResponseError;
+
+export const getCustomersControllerRegistrationNotificationCaptureStatusV1Url =
+  () => {
+    return `/api/v1/customers/registration-notification-capture-status`;
+  };
+
+/**
+ * Read server-side registration notification capture availability
+ * @summary Read server-side registration notification capture availability
+ */
+export const customersControllerRegistrationNotificationCaptureStatusV1 =
+  async (
+    options?: RequestInit,
+  ): Promise<customersControllerRegistrationNotificationCaptureStatusV1Response> => {
+    const res = await fetch(
+      getCustomersControllerRegistrationNotificationCaptureStatusV1Url(),
+      {
+        ...options,
+        method: 'GET',
+      },
+    );
+
+    const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const data: customersControllerRegistrationNotificationCaptureStatusV1Response['data'] =
+      body ? JSON.parse(body) : {};
+    return {
+      data,
+      status: res.status,
+      headers: res.headers,
+    } as customersControllerRegistrationNotificationCaptureStatusV1Response;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response200 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1200;
+    status: 200;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response400 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1400;
+    status: 400;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response401 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1401;
+    status: 401;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response403 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1403;
+    status: 403;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response404 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1404;
+    status: 404;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response409 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1409;
+    status: 409;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response422 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1422;
+    status: 422;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response429 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1429;
+    status: 429;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response503 =
+  {
+    data: CustomersControllerGetCustomerNotificationPreferencesV1503;
+    status: 503;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1ResponseSuccess =
+  customersControllerGetCustomerNotificationPreferencesV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerGetCustomerNotificationPreferencesV1ResponseError =
+  (
+    | customersControllerGetCustomerNotificationPreferencesV1Response400
+    | customersControllerGetCustomerNotificationPreferencesV1Response401
+    | customersControllerGetCustomerNotificationPreferencesV1Response403
+    | customersControllerGetCustomerNotificationPreferencesV1Response404
+    | customersControllerGetCustomerNotificationPreferencesV1Response409
+    | customersControllerGetCustomerNotificationPreferencesV1Response422
+    | customersControllerGetCustomerNotificationPreferencesV1Response429
+    | customersControllerGetCustomerNotificationPreferencesV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type customersControllerGetCustomerNotificationPreferencesV1Response =
+  | customersControllerGetCustomerNotificationPreferencesV1ResponseSuccess
+  | customersControllerGetCustomerNotificationPreferencesV1ResponseError;
+
+export const getCustomersControllerGetCustomerNotificationPreferencesV1Url = (
+  id: string,
+) => {
+  return `/api/v1/customers/${id}/notification-preferences`;
+};
+
+/**
+ * Read scoped notification preference and WhatsApp consent state
+ * @summary Read scoped notification preference and WhatsApp consent state
+ */
+export const customersControllerGetCustomerNotificationPreferencesV1 = async (
+  id: string,
+  options?: RequestInit,
+): Promise<customersControllerGetCustomerNotificationPreferencesV1Response> => {
+  const res = await fetch(
+    getCustomersControllerGetCustomerNotificationPreferencesV1Url(id),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: customersControllerGetCustomerNotificationPreferencesV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as customersControllerGetCustomerNotificationPreferencesV1Response;
+};
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response200 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1200;
+    status: 200;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response400 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1400;
+    status: 400;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response401 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1401;
+    status: 401;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response403 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1403;
+    status: 403;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response404 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1404;
+    status: 404;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response409 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1409;
+    status: 409;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response422 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1422;
+    status: 422;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response429 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1429;
+    status: 429;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response503 =
+  {
+    data: CustomersControllerUpdateCustomerNotificationPreferenceV1503;
+    status: 503;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1ResponseSuccess =
+  customersControllerUpdateCustomerNotificationPreferenceV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerUpdateCustomerNotificationPreferenceV1ResponseError =
+  (
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response400
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response401
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response403
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response404
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response409
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response422
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response429
+    | customersControllerUpdateCustomerNotificationPreferenceV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type customersControllerUpdateCustomerNotificationPreferenceV1Response =
+  | customersControllerUpdateCustomerNotificationPreferenceV1ResponseSuccess
+  | customersControllerUpdateCustomerNotificationPreferenceV1ResponseError;
+
+export const getCustomersControllerUpdateCustomerNotificationPreferenceV1Url = (
+  id: string,
+) => {
+  return `/api/v1/customers/${id}/notification-preferences`;
+};
+
+/**
+ * Update a customer notification preference with current evidence
+ * @summary Update a customer notification preference with current evidence
+ */
+export const customersControllerUpdateCustomerNotificationPreferenceV1 = async (
+  id: string,
+  updateCustomerNotificationPreferenceDto: UpdateCustomerNotificationPreferenceDto,
+  options?: RequestInit,
+): Promise<customersControllerUpdateCustomerNotificationPreferenceV1Response> => {
+  const res = await fetch(
+    getCustomersControllerUpdateCustomerNotificationPreferenceV1Url(id),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(updateCustomerNotificationPreferenceDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: customersControllerUpdateCustomerNotificationPreferenceV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as customersControllerUpdateCustomerNotificationPreferenceV1Response;
+};
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response200 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1200;
+    status: 200;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response400 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1400;
+    status: 400;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response401 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1401;
+    status: 401;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response403 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1403;
+    status: 403;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response404 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1404;
+    status: 404;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response409 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1409;
+    status: 409;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response422 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1422;
+    status: 422;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response429 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1429;
+    status: 429;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response503 =
+  {
+    data: CustomersControllerEnrollExistingCustomerNotificationPreferenceV1503;
+    status: 503;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1ResponseSuccess =
+  customersControllerEnrollExistingCustomerNotificationPreferenceV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1ResponseError =
+  (
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response400
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response401
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response403
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response404
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response409
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response422
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response429
+    | customersControllerEnrollExistingCustomerNotificationPreferenceV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type customersControllerEnrollExistingCustomerNotificationPreferenceV1Response =
+  | customersControllerEnrollExistingCustomerNotificationPreferenceV1ResponseSuccess
+  | customersControllerEnrollExistingCustomerNotificationPreferenceV1ResponseError;
+
+export const getCustomersControllerEnrollExistingCustomerNotificationPreferenceV1Url =
+  (id: string) => {
+    return `/api/v1/customers/${id}/notification-preferences/enroll`;
+  };
+
+/**
+ * Record a one-time existing-customer notification choice
+ * @summary Record a one-time existing-customer notification choice
+ */
+export const customersControllerEnrollExistingCustomerNotificationPreferenceV1 =
+  async (
+    id: string,
+    customerNotificationPreferenceChoiceDto: CustomerNotificationPreferenceChoiceDto,
+    options?: RequestInit,
+  ): Promise<customersControllerEnrollExistingCustomerNotificationPreferenceV1Response> => {
+    const res = await fetch(
+      getCustomersControllerEnrollExistingCustomerNotificationPreferenceV1Url(
+        id,
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: getHeaders(
+          { 'Content-Type': 'application/json' },
+          options?.headers,
+        ),
+        body: JSON.stringify(customerNotificationPreferenceChoiceDto),
+      },
+    );
+
+    const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const data: customersControllerEnrollExistingCustomerNotificationPreferenceV1Response['data'] =
+      body ? JSON.parse(body) : {};
+    return {
+      data,
+      status: res.status,
+      headers: res.headers,
+    } as customersControllerEnrollExistingCustomerNotificationPreferenceV1Response;
+  };
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response200 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1200;
+  status: 200;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response400 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1400;
+  status: 400;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response401 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1401;
+  status: 401;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response403 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1403;
+  status: 403;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response404 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1404;
+  status: 404;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response409 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1409;
+  status: 409;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response422 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1422;
+  status: 422;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response429 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1429;
+  status: 429;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response503 = {
+  data: CustomersControllerReenrollCustomerWhatsAppConsentV1503;
+  status: 503;
+};
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1ResponseSuccess =
+  customersControllerReenrollCustomerWhatsAppConsentV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerReenrollCustomerWhatsAppConsentV1ResponseError =
+  (
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response400
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response401
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response403
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response404
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response409
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response422
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response429
+    | customersControllerReenrollCustomerWhatsAppConsentV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type customersControllerReenrollCustomerWhatsAppConsentV1Response =
+  | customersControllerReenrollCustomerWhatsAppConsentV1ResponseSuccess
+  | customersControllerReenrollCustomerWhatsAppConsentV1ResponseError;
+
+export const getCustomersControllerReenrollCustomerWhatsAppConsentV1Url = (
+  id: string,
+) => {
+  return `/api/v1/customers/${id}/whatsapp-consent/reenroll`;
+};
+
+/**
+ * Formally re-enroll WhatsApp consent with fresh customer evidence
+ * @summary Formally re-enroll WhatsApp consent with fresh customer evidence
+ */
+export const customersControllerReenrollCustomerWhatsAppConsentV1 = async (
+  id: string,
+  reenrollWhatsAppConsentDto: ReenrollWhatsAppConsentDto,
+  options?: RequestInit,
+): Promise<customersControllerReenrollCustomerWhatsAppConsentV1Response> => {
+  const res = await fetch(
+    getCustomersControllerReenrollCustomerWhatsAppConsentV1Url(id),
+    {
+      ...options,
+      method: 'POST',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(reenrollWhatsAppConsentDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: customersControllerReenrollCustomerWhatsAppConsentV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as customersControllerReenrollCustomerWhatsAppConsentV1Response;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response200 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1200;
+  status: 200;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response400 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1400;
+  status: 400;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response401 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1401;
+  status: 401;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response403 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1403;
+  status: 403;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response404 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1404;
+  status: 404;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response409 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1409;
+  status: 409;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response422 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1422;
+  status: 422;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response429 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1429;
+  status: 429;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response503 = {
+  data: CustomersControllerWithdrawWhatsAppConsentV1503;
+  status: 503;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1ResponseSuccess =
+  customersControllerWithdrawWhatsAppConsentV1Response200 & {
+    headers: Headers;
+  };
+export type customersControllerWithdrawWhatsAppConsentV1ResponseError = (
+  | customersControllerWithdrawWhatsAppConsentV1Response400
+  | customersControllerWithdrawWhatsAppConsentV1Response401
+  | customersControllerWithdrawWhatsAppConsentV1Response403
+  | customersControllerWithdrawWhatsAppConsentV1Response404
+  | customersControllerWithdrawWhatsAppConsentV1Response409
+  | customersControllerWithdrawWhatsAppConsentV1Response422
+  | customersControllerWithdrawWhatsAppConsentV1Response429
+  | customersControllerWithdrawWhatsAppConsentV1Response503
+) & {
+  headers: Headers;
+};
+
+export type customersControllerWithdrawWhatsAppConsentV1Response =
+  | customersControllerWithdrawWhatsAppConsentV1ResponseSuccess
+  | customersControllerWithdrawWhatsAppConsentV1ResponseError;
+
+export const getCustomersControllerWithdrawWhatsAppConsentV1Url = (
+  id: string,
+) => {
+  return `/api/v1/customers/${id}/whatsapp-consent/withdraw`;
+};
+
+/**
+ * Record a customer-requested WhatsApp consent withdrawal
+ * @summary Record a customer-requested WhatsApp consent withdrawal
+ */
+export const customersControllerWithdrawWhatsAppConsentV1 = async (
+  id: string,
+  withdrawWhatsAppConsentDto: WithdrawWhatsAppConsentDto,
+  options?: RequestInit,
+): Promise<customersControllerWithdrawWhatsAppConsentV1Response> => {
+  const res = await fetch(
+    getCustomersControllerWithdrawWhatsAppConsentV1Url(id),
+    {
+      ...options,
+      method: 'POST',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(withdrawWhatsAppConsentDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: customersControllerWithdrawWhatsAppConsentV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as customersControllerWithdrawWhatsAppConsentV1Response;
 };
 
 export type customersControllerGetCustomerProfileProjectionV1Response200 = {
@@ -24499,23 +29042,15 @@ export const customersControllerWithdrawMarketingPreferenceV1 = async (
   withdrawCustomerMarketingPreferenceDto: WithdrawCustomerMarketingPreferenceDto,
   options?: RequestInit,
 ): Promise<customersControllerWithdrawMarketingPreferenceV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(
     getCustomersControllerWithdrawMarketingPreferenceV1Url(id),
     {
       ...options,
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
       body: JSON.stringify(withdrawCustomerMarketingPreferenceDto),
     },
   );
@@ -24703,21 +29238,13 @@ export const customersControllerUpdateCustomerV1 = async (
   updateCustomerDto: UpdateCustomerDto,
   options?: RequestInit,
 ): Promise<customersControllerUpdateCustomerV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCustomersControllerUpdateCustomerV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateCustomerDto),
   });
 
@@ -24811,21 +29338,13 @@ export const customersControllerUpdateStatusV1 = async (
   updateCustomerStatusDto: UpdateCustomerStatusDto,
   options?: RequestInit,
 ): Promise<customersControllerUpdateStatusV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCustomersControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateCustomerStatusDto),
   });
 
@@ -25224,21 +29743,13 @@ export const cardsControllerCreateCardV1 = async (
   createCardDto: CreateCardDto,
   options?: RequestInit,
 ): Promise<cardsControllerCreateCardV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCardsControllerCreateCardV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createCardDto),
   });
 
@@ -25332,21 +29843,13 @@ export const cardsControllerReplaceCardV1 = async (
   replaceCardDto: ReplaceCardDto,
   options?: RequestInit,
 ): Promise<cardsControllerReplaceCardV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCardsControllerReplaceCardV1Url(id), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(replaceCardDto),
   });
 
@@ -25440,21 +29943,13 @@ export const cardsControllerUpdateStatusV1 = async (
   updateCardStatusDto: UpdateCardStatusDto,
   options?: RequestInit,
 ): Promise<cardsControllerUpdateStatusV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getCardsControllerUpdateStatusV1Url(id), {
     ...options,
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(updateCardStatusDto),
   });
 
@@ -25556,21 +30051,13 @@ export const receiptsControllerCaptureReceiptV1 = async (
   captureReceiptDto: CaptureReceiptDto,
   options?: RequestInit,
 ): Promise<receiptsControllerCaptureReceiptV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getReceiptsControllerCaptureReceiptV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(captureReceiptDto),
   });
 
@@ -25966,21 +30453,13 @@ export const approvalsControllerDecideApprovalV1 = async (
   approvalDecisionDto: ApprovalDecisionDto,
   options?: RequestInit,
 ): Promise<approvalsControllerDecideApprovalV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getApprovalsControllerDecideApprovalV1Url(id), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(approvalDecisionDto),
   });
 
@@ -26079,21 +30558,13 @@ export const loyaltyControllerEarnV1 = async (
   earnTransactionDto: EarnTransactionDto,
   options?: RequestInit,
 ): Promise<loyaltyControllerEarnV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getLoyaltyControllerEarnV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(earnTransactionDto),
   });
 
@@ -26625,21 +31096,13 @@ export const redemptionsControllerRedeemV1 = async (
   redeemTransactionDto: RedeemTransactionDto,
   options?: RequestInit,
 ): Promise<redemptionsControllerRedeemV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getRedemptionsControllerRedeemV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(redeemTransactionDto),
   });
 
@@ -26734,21 +31197,13 @@ export const reversalsControllerReverseV1 = async (
   reverseTransactionDto: ReverseTransactionDto,
   options?: RequestInit,
 ): Promise<reversalsControllerReverseV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getReversalsControllerReverseV1Url(transactionId), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(reverseTransactionDto),
   });
 
@@ -26842,21 +31297,13 @@ export const adjustmentsControllerCreateV1 = async (
   createAdjustmentDto: CreateAdjustmentDto,
   options?: RequestInit,
 ): Promise<adjustmentsControllerCreateV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getAdjustmentsControllerCreateV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(createAdjustmentDto),
   });
 
@@ -26950,21 +31397,13 @@ export const offlineSyncControllerEarnBatchV1 = async (
   offlineEarnBatchRequestDto: OfflineEarnBatchRequestDto,
   options?: RequestInit,
 ): Promise<offlineSyncControllerEarnBatchV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getOfflineSyncControllerEarnBatchV1Url(), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(offlineEarnBatchRequestDto),
   });
 
@@ -27279,21 +31718,13 @@ export const fraudControllerDecideFraudFlagV1 = async (
   fraudFlagDecisionDto: FraudFlagDecisionDto,
   options?: RequestInit,
 ): Promise<fraudControllerDecideFraudFlagV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(getFraudControllerDecideFraudFlagV1Url(id), {
     ...options,
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...getHeaders(options?.headers),
-    },
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
     body: JSON.stringify(fraudFlagDecisionDto),
   });
 
@@ -28946,7 +33377,9 @@ export const reportsControllerExportReportV1 = async (
     ? contentType.includes('json')
       ? JSON.parse(body)
       : body
-    : {};
+    : body !== null && contentType && !contentType.includes('json')
+      ? body
+      : {};
   return {
     data,
     status: res.status,
@@ -29240,6 +33673,930 @@ export const notificationsControllerListTransactionSmsV1 = async (
   } as notificationsControllerListTransactionSmsV1Response;
 };
 
+export type whatsAppOperationsControllerOverviewV1Response200 = {
+  data: WhatsAppOperationsControllerOverviewV1200;
+  status: 200;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response400 = {
+  data: WhatsAppOperationsControllerOverviewV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response401 = {
+  data: WhatsAppOperationsControllerOverviewV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response403 = {
+  data: WhatsAppOperationsControllerOverviewV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response404 = {
+  data: WhatsAppOperationsControllerOverviewV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response409 = {
+  data: WhatsAppOperationsControllerOverviewV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response422 = {
+  data: WhatsAppOperationsControllerOverviewV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response429 = {
+  data: WhatsAppOperationsControllerOverviewV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response503 = {
+  data: WhatsAppOperationsControllerOverviewV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerOverviewV1ResponseSuccess =
+  whatsAppOperationsControllerOverviewV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerOverviewV1ResponseError = (
+  | whatsAppOperationsControllerOverviewV1Response400
+  | whatsAppOperationsControllerOverviewV1Response401
+  | whatsAppOperationsControllerOverviewV1Response403
+  | whatsAppOperationsControllerOverviewV1Response404
+  | whatsAppOperationsControllerOverviewV1Response409
+  | whatsAppOperationsControllerOverviewV1Response422
+  | whatsAppOperationsControllerOverviewV1Response429
+  | whatsAppOperationsControllerOverviewV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerOverviewV1Response =
+  | whatsAppOperationsControllerOverviewV1ResponseSuccess
+  | whatsAppOperationsControllerOverviewV1ResponseError;
+
+export const getWhatsAppOperationsControllerOverviewV1Url = () => {
+  return `/api/v1/notifications/whatsapp/operations`;
+};
+
+/**
+ * Requires a current, tenant-scoped database policy approval and approver provenance. Reports only; never authorizes release or deletes evidence.
+ * @summary Read tenant-scoped WhatsApp operational readiness and telemetry
+ */
+export const whatsAppOperationsControllerOverviewV1 = async (
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerOverviewV1Response> => {
+  const res = await fetch(getWhatsAppOperationsControllerOverviewV1Url(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerOverviewV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerOverviewV1Response;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response201 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1201;
+  status: 201;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response400 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response401 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response403 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response404 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response409 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response422 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response429 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response503 = {
+  data: WhatsAppOperationsControllerApprovePolicyV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1ResponseSuccess =
+  whatsAppOperationsControllerApprovePolicyV1Response201 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerApprovePolicyV1ResponseError = (
+  | whatsAppOperationsControllerApprovePolicyV1Response400
+  | whatsAppOperationsControllerApprovePolicyV1Response401
+  | whatsAppOperationsControllerApprovePolicyV1Response403
+  | whatsAppOperationsControllerApprovePolicyV1Response404
+  | whatsAppOperationsControllerApprovePolicyV1Response409
+  | whatsAppOperationsControllerApprovePolicyV1Response422
+  | whatsAppOperationsControllerApprovePolicyV1Response429
+  | whatsAppOperationsControllerApprovePolicyV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerApprovePolicyV1Response =
+  | whatsAppOperationsControllerApprovePolicyV1ResponseSuccess
+  | whatsAppOperationsControllerApprovePolicyV1ResponseError;
+
+export const getWhatsAppOperationsControllerApprovePolicyV1Url = () => {
+  return `/api/v1/notifications/whatsapp/operations/policies`;
+};
+
+/**
+ * Creates an immutable policy version and approval event only when the authenticated admin has a current database-backed approver grant for the exact policy scope. It cannot enable provider credentials or grant release authorization.
+ * @summary Record a versioned WhatsApp operational policy approval
+ */
+export const whatsAppOperationsControllerApprovePolicyV1 = async (
+  approveWhatsAppPolicyDto: ApproveWhatsAppPolicyDto,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerApprovePolicyV1Response> => {
+  const res = await fetch(getWhatsAppOperationsControllerApprovePolicyV1Url(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders(
+      { 'Content-Type': 'application/json' },
+      options?.headers,
+    ),
+    body: JSON.stringify(approveWhatsAppPolicyDto),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerApprovePolicyV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerApprovePolicyV1Response;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response200 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1200;
+  status: 200;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response400 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response401 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response403 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response404 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response409 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response422 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response429 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response503 = {
+  data: WhatsAppOperationsControllerPolicyHistoryV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1ResponseSuccess =
+  whatsAppOperationsControllerPolicyHistoryV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerPolicyHistoryV1ResponseError = (
+  | whatsAppOperationsControllerPolicyHistoryV1Response400
+  | whatsAppOperationsControllerPolicyHistoryV1Response401
+  | whatsAppOperationsControllerPolicyHistoryV1Response403
+  | whatsAppOperationsControllerPolicyHistoryV1Response404
+  | whatsAppOperationsControllerPolicyHistoryV1Response409
+  | whatsAppOperationsControllerPolicyHistoryV1Response422
+  | whatsAppOperationsControllerPolicyHistoryV1Response429
+  | whatsAppOperationsControllerPolicyHistoryV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerPolicyHistoryV1Response =
+  | whatsAppOperationsControllerPolicyHistoryV1ResponseSuccess
+  | whatsAppOperationsControllerPolicyHistoryV1ResponseError;
+
+export const getWhatsAppOperationsControllerPolicyHistoryV1Url = (
+  policyType: 'OPERATIONS_ACCESS' | 'CAPACITY' | 'RETENTION' | 'SPEND',
+) => {
+  return `/api/v1/notifications/whatsapp/operations/policies/${policyType}/history`;
+};
+
+/**
+ * Reads immutable policy versions, approver grant provenance, effective state, and linked audit records in one repeatable-read database snapshot.
+ * @summary Read tenant-scoped WhatsApp policy approval and audit history
+ */
+export const whatsAppOperationsControllerPolicyHistoryV1 = async (
+  policyType: 'OPERATIONS_ACCESS' | 'CAPACITY' | 'RETENTION' | 'SPEND',
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerPolicyHistoryV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerPolicyHistoryV1Url(policyType),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerPolicyHistoryV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerPolicyHistoryV1Response;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response200 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1200;
+  status: 200;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response400 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response401 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response403 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response404 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response409 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response422 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response429 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response503 = {
+  data: WhatsAppOperationsControllerSpendHistoryV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1ResponseSuccess =
+  whatsAppOperationsControllerSpendHistoryV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerSpendHistoryV1ResponseError = (
+  | whatsAppOperationsControllerSpendHistoryV1Response400
+  | whatsAppOperationsControllerSpendHistoryV1Response401
+  | whatsAppOperationsControllerSpendHistoryV1Response403
+  | whatsAppOperationsControllerSpendHistoryV1Response404
+  | whatsAppOperationsControllerSpendHistoryV1Response409
+  | whatsAppOperationsControllerSpendHistoryV1Response422
+  | whatsAppOperationsControllerSpendHistoryV1Response429
+  | whatsAppOperationsControllerSpendHistoryV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerSpendHistoryV1Response =
+  | whatsAppOperationsControllerSpendHistoryV1ResponseSuccess
+  | whatsAppOperationsControllerSpendHistoryV1ResponseError;
+
+export const getWhatsAppOperationsControllerSpendHistoryV1Url = (
+  reservationId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/spend/${reservationId}/history`;
+};
+
+/**
+ * Returns exact minor-unit ledger amounts and correlated actual-charge audit records in one repeatable-read snapshot; never deletes or changes financial evidence.
+ * @summary Read tenant WhatsApp spend reservation and append-only ledger history
+ */
+export const whatsAppOperationsControllerSpendHistoryV1 = async (
+  reservationId: string,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerSpendHistoryV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerSpendHistoryV1Url(reservationId),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerSpendHistoryV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerSpendHistoryV1Response;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response201 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1201;
+  status: 201;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response400 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response401 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response403 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response404 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response409 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response422 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response429 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response503 = {
+  data: WhatsAppOperationsControllerReconcileActualSpendV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1ResponseSuccess =
+  whatsAppOperationsControllerReconcileActualSpendV1Response201 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerReconcileActualSpendV1ResponseError = (
+  | whatsAppOperationsControllerReconcileActualSpendV1Response400
+  | whatsAppOperationsControllerReconcileActualSpendV1Response401
+  | whatsAppOperationsControllerReconcileActualSpendV1Response403
+  | whatsAppOperationsControllerReconcileActualSpendV1Response404
+  | whatsAppOperationsControllerReconcileActualSpendV1Response409
+  | whatsAppOperationsControllerReconcileActualSpendV1Response422
+  | whatsAppOperationsControllerReconcileActualSpendV1Response429
+  | whatsAppOperationsControllerReconcileActualSpendV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerReconcileActualSpendV1Response =
+  | whatsAppOperationsControllerReconcileActualSpendV1ResponseSuccess
+  | whatsAppOperationsControllerReconcileActualSpendV1ResponseError;
+
+export const getWhatsAppOperationsControllerReconcileActualSpendV1Url = (
+  reservationId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/spend/${reservationId}/reconcile`;
+};
+
+/**
+ * Requires a current tenant-scoped spend-approver grant. Records an exact integer minor-unit amount, source reference, actor, and append-only ledger/audit events; actual charges are recorded even when they put the tenant over its hard limit.
+ * @summary Reconcile an actual WhatsApp charge to a tenant reservation
+ */
+export const whatsAppOperationsControllerReconcileActualSpendV1 = async (
+  reservationId: string,
+  reconcileWhatsAppSpendActualDto: ReconcileWhatsAppSpendActualDto,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerReconcileActualSpendV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerReconcileActualSpendV1Url(reservationId),
+    {
+      ...options,
+      method: 'POST',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(reconcileWhatsAppSpendActualDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerReconcileActualSpendV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerReconcileActualSpendV1Response;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response201 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1201;
+  status: 201;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response400 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response401 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response403 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response404 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response409 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response422 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response429 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response503 = {
+  data: WhatsAppOperationsControllerRevokePolicyV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1ResponseSuccess =
+  whatsAppOperationsControllerRevokePolicyV1Response201 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerRevokePolicyV1ResponseError = (
+  | whatsAppOperationsControllerRevokePolicyV1Response400
+  | whatsAppOperationsControllerRevokePolicyV1Response401
+  | whatsAppOperationsControllerRevokePolicyV1Response403
+  | whatsAppOperationsControllerRevokePolicyV1Response404
+  | whatsAppOperationsControllerRevokePolicyV1Response409
+  | whatsAppOperationsControllerRevokePolicyV1Response422
+  | whatsAppOperationsControllerRevokePolicyV1Response429
+  | whatsAppOperationsControllerRevokePolicyV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerRevokePolicyV1Response =
+  | whatsAppOperationsControllerRevokePolicyV1ResponseSuccess
+  | whatsAppOperationsControllerRevokePolicyV1ResponseError;
+
+export const getWhatsAppOperationsControllerRevokePolicyV1Url = (
+  policyId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/policies/${policyId}/revoke`;
+};
+
+/**
+ * Appends a revocation event under the exact scope and expected policy revision; stale revocations are rejected.
+ * @summary Revoke an active WhatsApp operational policy
+ */
+export const whatsAppOperationsControllerRevokePolicyV1 = async (
+  policyId: string,
+  revokeWhatsAppPolicyDto: RevokeWhatsAppPolicyDto,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerRevokePolicyV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerRevokePolicyV1Url(policyId),
+    {
+      ...options,
+      method: 'POST',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(revokeWhatsAppPolicyDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerRevokePolicyV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerRevokePolicyV1Response;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response200 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1200;
+  status: 200;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response400 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response401 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response403 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response404 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response409 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response422 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response429 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response503 = {
+  data: WhatsAppOperationsControllerUpdateDispatchControlV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1ResponseSuccess =
+  whatsAppOperationsControllerUpdateDispatchControlV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerUpdateDispatchControlV1ResponseError = (
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response400
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response401
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response403
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response404
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response409
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response422
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response429
+  | whatsAppOperationsControllerUpdateDispatchControlV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerUpdateDispatchControlV1Response =
+  | whatsAppOperationsControllerUpdateDispatchControlV1ResponseSuccess
+  | whatsAppOperationsControllerUpdateDispatchControlV1ResponseError;
+
+export const getWhatsAppOperationsControllerUpdateDispatchControlV1Url = (
+  integrationId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/integrations/${integrationId}/dispatch-control`;
+};
+
+/**
+ * An idempotent setting change serialized against the integration row and recorded in append-only control and audit history. Global dispatch disablement remains authoritative.
+ * @summary Set tenant-level WhatsApp dispatch control
+ */
+export const whatsAppOperationsControllerUpdateDispatchControlV1 = async (
+  integrationId: string,
+  updateWhatsAppDispatchControlDto: UpdateWhatsAppDispatchControlDto,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerUpdateDispatchControlV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerUpdateDispatchControlV1Url(integrationId),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(updateWhatsAppDispatchControlDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerUpdateDispatchControlV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerUpdateDispatchControlV1Response;
+};
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response200 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1200;
+    status: 200;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response400 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1400;
+    status: 400;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response401 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1401;
+    status: 401;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response403 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1403;
+    status: 403;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response404 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1404;
+    status: 404;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response409 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1409;
+    status: 409;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response422 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1422;
+    status: 422;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response429 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1429;
+    status: 429;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response503 =
+  {
+    data: WhatsAppOperationsControllerRunWebhookReconciliationV1503;
+    status: 503;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1ResponseSuccess =
+  whatsAppOperationsControllerRunWebhookReconciliationV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerRunWebhookReconciliationV1ResponseError =
+  (
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response400
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response401
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response403
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response404
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response409
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response422
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response429
+    | whatsAppOperationsControllerRunWebhookReconciliationV1Response503
+  ) & {
+    headers: Headers;
+  };
+
+export type whatsAppOperationsControllerRunWebhookReconciliationV1Response =
+  | whatsAppOperationsControllerRunWebhookReconciliationV1ResponseSuccess
+  | whatsAppOperationsControllerRunWebhookReconciliationV1ResponseError;
+
+export const getWhatsAppOperationsControllerRunWebhookReconciliationV1Url = (
+  integrationId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/integrations/${integrationId}/webhook-reconciliation`;
+};
+
+/**
+ * Requires an active tenant admin with current tenant-scoped WhatsApp operations approval. Tenant scope comes from the authenticated session; the caller selects only PENDING or UNMATCHED and cannot override the configured batch size. No schedule or provider action is activated.
+ * @summary Manually process one bounded WhatsApp webhook inbox batch
+ */
+export const whatsAppOperationsControllerRunWebhookReconciliationV1 = async (
+  integrationId: string,
+  runWhatsAppWebhookReconciliationDto: RunWhatsAppWebhookReconciliationDto,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerRunWebhookReconciliationV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerRunWebhookReconciliationV1Url(integrationId),
+    {
+      ...options,
+      method: 'POST',
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
+      body: JSON.stringify(runWhatsAppWebhookReconciliationDto),
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerRunWebhookReconciliationV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerRunWebhookReconciliationV1Response;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response200 = {
+  data: WhatsAppOperationsControllerControlHistoryV1200;
+  status: 200;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response400 = {
+  data: WhatsAppOperationsControllerControlHistoryV1400;
+  status: 400;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response401 = {
+  data: WhatsAppOperationsControllerControlHistoryV1401;
+  status: 401;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response403 = {
+  data: WhatsAppOperationsControllerControlHistoryV1403;
+  status: 403;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response404 = {
+  data: WhatsAppOperationsControllerControlHistoryV1404;
+  status: 404;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response409 = {
+  data: WhatsAppOperationsControllerControlHistoryV1409;
+  status: 409;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response422 = {
+  data: WhatsAppOperationsControllerControlHistoryV1422;
+  status: 422;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response429 = {
+  data: WhatsAppOperationsControllerControlHistoryV1429;
+  status: 429;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response503 = {
+  data: WhatsAppOperationsControllerControlHistoryV1503;
+  status: 503;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1ResponseSuccess =
+  whatsAppOperationsControllerControlHistoryV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppOperationsControllerControlHistoryV1ResponseError = (
+  | whatsAppOperationsControllerControlHistoryV1Response400
+  | whatsAppOperationsControllerControlHistoryV1Response401
+  | whatsAppOperationsControllerControlHistoryV1Response403
+  | whatsAppOperationsControllerControlHistoryV1Response404
+  | whatsAppOperationsControllerControlHistoryV1Response409
+  | whatsAppOperationsControllerControlHistoryV1Response422
+  | whatsAppOperationsControllerControlHistoryV1Response429
+  | whatsAppOperationsControllerControlHistoryV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppOperationsControllerControlHistoryV1Response =
+  | whatsAppOperationsControllerControlHistoryV1ResponseSuccess
+  | whatsAppOperationsControllerControlHistoryV1ResponseError;
+
+export const getWhatsAppOperationsControllerControlHistoryV1Url = (
+  integrationId: string,
+) => {
+  return `/api/v1/notifications/whatsapp/operations/integrations/${integrationId}/dispatch-control/history`;
+};
+
+/**
+ * Read tenant WhatsApp dispatch-control audit history
+ * @summary Read tenant WhatsApp dispatch-control audit history
+ */
+export const whatsAppOperationsControllerControlHistoryV1 = async (
+  integrationId: string,
+  options?: RequestInit,
+): Promise<whatsAppOperationsControllerControlHistoryV1Response> => {
+  const res = await fetch(
+    getWhatsAppOperationsControllerControlHistoryV1Url(integrationId),
+    {
+      ...options,
+      method: 'GET',
+    },
+  );
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppOperationsControllerControlHistoryV1Response['data'] =
+    body ? JSON.parse(body) : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppOperationsControllerControlHistoryV1Response;
+};
+
 export type configurationControllerGetPublicConfigV1Response200 = {
   data: ConfigurationControllerGetPublicConfigV1200;
   status: 200;
@@ -29523,23 +34880,15 @@ export const configurationControllerUpdatePolicyConfigurationV1 = async (
   updatePolicyConfigurationDto: UpdatePolicyConfigurationDto,
   options?: RequestInit,
 ): Promise<configurationControllerUpdatePolicyConfigurationV1Response> => {
-  const getHeaders = (
-    h?: NonNullable<RequestInit['headers']>,
-  ): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Array.isArray(h)) return Object.fromEntries(h);
-    return h;
-  };
   const res = await fetch(
     getConfigurationControllerUpdatePolicyConfigurationV1Url(),
     {
       ...options,
       method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-        ...getHeaders(options?.headers),
-      },
+      headers: getHeaders(
+        { 'Content-Type': 'application/json' },
+        options?.headers,
+      ),
       body: JSON.stringify(updatePolicyConfigurationDto),
     },
   );

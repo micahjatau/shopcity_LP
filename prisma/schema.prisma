@@ -203,11 +203,11 @@ enum FraudSubjectType {
 }
 
 model Tenant {
-  id                                String                             @id @default(uuid())
+  id                                String                                @id @default(uuid())
   name                              String
-  status                            TenantStatus                       @default(ACTIVE)
-  createdAt                         DateTime                           @default(now())
-  updatedAt                         DateTime                           @updatedAt
+  status                            TenantStatus                          @default(ACTIVE)
+  createdAt                         DateTime                              @default(now())
+  updatedAt                         DateTime                              @updatedAt
   branches                          Branch[]
   devices                           Device[]
   users                             User[]
@@ -235,6 +235,28 @@ model Tenant {
   pilotOperationsSnapshots          PilotOperationsSnapshot[]
   policyConfigurations              PolicyConfiguration[]
   reportMaterializationWork         ReportMaterializationWork?
+  notificationPreferences           CustomerNotificationPreference[]
+  notificationPreferenceEvents      CustomerNotificationPreferenceEvent[]
+  whatsAppConsentStates             WhatsAppConsentState[]
+  whatsAppConsentEvents             WhatsAppConsentEvent[]
+  smsFallbackAuthorizations         SmsFallbackAuthorization[]
+  smsFallbackAuthorizationEvents    SmsFallbackAuthorizationEvent[]
+  whatsAppIntegrations              WhatsAppTenantIntegration[]
+  whatsAppTemplateBindings          WhatsAppTemplateBinding[]
+  whatsAppDispatchControls          WhatsAppDispatchControl[]
+  whatsAppDispatchControlEvents     WhatsAppDispatchControlEvent[]
+  whatsAppOperationalPolicies       WhatsAppOperationalPolicy[]
+  whatsAppPolicyApproverScopes      WhatsAppPolicyApproverGrant[]         @relation("WhatsAppPolicyGrantScope")
+  whatsAppSpendPeriods              WhatsAppSpendPeriod[]
+  whatsAppSpendReservations         WhatsAppSpendReservation[]
+  whatsAppSpendLedgerEvents         WhatsAppSpendLedgerEvent[]
+  notificationRoutingDecisions      NotificationRoutingDecision[]
+  notificationRouteRevisions        NotificationRouteRevision[]
+  whatsAppMessages                  WhatsAppMessage[]
+  whatsAppSubmissionAttempts        WhatsAppSubmissionAttempt[]
+  whatsAppWebhookInbox              WhatsAppWebhookInbox[]
+  whatsAppCapacityAlertStates       WhatsAppCapacityAlertState[]
+  notificationSubmissionStateEvents NotificationSubmissionStateEvent[]
 }
 
 model Branch {
@@ -322,6 +344,11 @@ model User {
   redemptionsRequested              Redemption[]                       @relation("RedemptionRequestedBy")
   adjustmentsCreated                Adjustment[]                       @relation("AdjustmentCreatedBy")
   auditLogs                         AuditLog[]
+  whatsAppPolicyApproverGrants      WhatsAppPolicyApproverGrant[]      @relation("WhatsAppPolicyGrantApprover")
+  whatsAppPolicyApprovalEvents      WhatsAppPolicyApprovalEvent[]      @relation("WhatsAppPolicyDecisionApprover")
+  whatsAppPolicyGrantRevocations    WhatsAppPolicyApproverGrantEvent[] @relation("WhatsAppPolicyGrantRevoker")
+  whatsAppOperationalPolicies       WhatsAppOperationalPolicy[]        @relation("WhatsAppPolicyCreator")
+  whatsAppSpendLedgerEvents         WhatsAppSpendLedgerEvent[]         @relation("WhatsAppSpendLedgerActor")
 
   @@unique([tenantId, username])
   @@unique([tenantId, id])
@@ -458,32 +485,41 @@ model DeviceAttestation {
 }
 
 model Customer {
-  id                        String                             @id @default(uuid())
-  tenantId                  String
-  branchId                  String
-  fullName                  String
-  email                     String?
-  phoneE164                 String
-  isStaff                   Boolean                            @default(false)
-  status                    CustomerStatus                     @default(ACTIVE)
-  registeredBy              String?
-  registeredByTenantId      String?
-  blockedAt                 DateTime?
-  createdAt                 DateTime                           @default(now())
-  updatedAt                 DateTime                           @updatedAt
-  tenant                    Tenant                             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  branch                    Branch                             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  registeredByUser          User?                              @relation("CustomerRegisteredBy", fields: [registeredByTenantId, registeredBy], references: [tenantId, id], onDelete: SetNull)
-  cards                     Card[]
-  receipts                  Receipt[]
-  ledgerEntries             LoyaltyLedgerEntry[]
-  creditLots                CreditLot[]
-  creditExpiries            CreditExpiry[]
-  creditExpiryReminders     CreditExpiryReminder[]
-  redemptions               Redemption[]
-  adjustments               Adjustment[]
-  consents                  CustomerConsent[]
-  marketingPreferenceEvents CustomerMarketingPreferenceEvent[]
+  id                                String                                @id @default(uuid())
+  tenantId                          String
+  branchId                          String
+  fullName                          String
+  email                             String?
+  phoneE164                         String
+  isStaff                           Boolean                               @default(false)
+  status                            CustomerStatus                        @default(ACTIVE)
+  registeredBy                      String?
+  registeredByTenantId              String?
+  blockedAt                         DateTime?
+  createdAt                         DateTime                              @default(now())
+  updatedAt                         DateTime                              @updatedAt
+  tenant                            Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  branch                            Branch                                @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  registeredByUser                  User?                                 @relation("CustomerRegisteredBy", fields: [registeredByTenantId, registeredBy], references: [tenantId, id], onDelete: SetNull)
+  cards                             Card[]
+  receipts                          Receipt[]
+  ledgerEntries                     LoyaltyLedgerEntry[]
+  creditLots                        CreditLot[]
+  creditExpiries                    CreditExpiry[]
+  creditExpiryReminders             CreditExpiryReminder[]
+  redemptions                       Redemption[]
+  adjustments                       Adjustment[]
+  consents                          CustomerConsent[]
+  marketingPreferenceEvents         CustomerMarketingPreferenceEvent[]
+  notificationPreferences           CustomerNotificationPreference[]
+  notificationPreferenceEvents      CustomerNotificationPreferenceEvent[]
+  whatsAppConsentStates             WhatsAppConsentState[]
+  whatsAppConsentEvents             WhatsAppConsentEvent[]
+  smsFallbackAuthorizations         SmsFallbackAuthorization[]
+  smsFallbackAuthorizationEvents    SmsFallbackAuthorizationEvent[]
+  notificationRoutingDecisions      NotificationRoutingDecision[]
+  whatsAppMessages                  WhatsAppMessage[]
+  notificationSubmissionStateEvents NotificationSubmissionStateEvent[]
 
   @@unique([tenantId, phoneE164])
   @@unique([tenantId, email])
@@ -848,6 +884,7 @@ model OutboxEvent {
   updatedAt            DateTime              @updatedAt
   tenant               Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   smsMessage           SmsMessage?
+  whatsAppMessages     WhatsAppMessage[]
   creditExpiryReminder CreditExpiryReminder?
   // Custom partial eligibility indexes are maintained by the SQL migration because pinned Prisma 6.19.3 cannot represent partial indexes.
 
@@ -856,42 +893,46 @@ model OutboxEvent {
 }
 
 model SmsMessage {
-  id                       String              @id @default(uuid())
-  tenantId                 String
-  receiptId                String?
-  outboxEventId            String
-  ledgerEntryId            String?
-  redemptionId             String?
-  adjustmentId             String?
-  cardId                   String?
-  phoneE164                String
-  template                 String
-  payload                  Json
-  status                   SmsMessageStatus    @default(QUEUED)
-  attempts                 Int                 @default(0)
-  providerMessageId        String?
-  lastError                String?
-  queuedAt                 DateTime            @default(now())
-  lastAttemptAt            DateTime?
-  nextAttemptAt            DateTime?
-  deadLetteredAt           DateTime?
-  failureCategory          String?
-  sentAt                   DateTime?
-  nextDeliveryReportPollAt DateTime?
-  deliveredAt              DateTime?
-  failedAt                 DateTime?
-  suppressedAt             DateTime?
-  createdAt                DateTime            @default(now())
-  updatedAt                DateTime            @updatedAt
-  tenant                   Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  receipt                  Receipt?            @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict)
-  outboxEvent              OutboxEvent         @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
-  ledgerEntry              LoyaltyLedgerEntry? @relation(fields: [tenantId, ledgerEntryId], references: [tenantId, id], onDelete: Restrict)
-  redemption               Redemption?         @relation(fields: [tenantId, redemptionId], references: [tenantId, id], onDelete: Restrict)
-  adjustment               Adjustment?         @relation(fields: [tenantId, adjustmentId], references: [tenantId, id], onDelete: Restrict)
-  card                     Card?               @relation(fields: [tenantId, cardId], references: [tenantId, id], onDelete: Restrict)
+  id                        String                       @id @default(uuid())
+  tenantId                  String
+  receiptId                 String?
+  outboxEventId             String
+  routingDecisionCustomerId String?
+  routingDecisionId         String?
+  ledgerEntryId             String?
+  redemptionId              String?
+  adjustmentId              String?
+  cardId                    String?
+  phoneE164                 String
+  template                  String
+  payload                   Json
+  status                    SmsMessageStatus             @default(QUEUED)
+  attempts                  Int                          @default(0)
+  providerMessageId         String?
+  lastError                 String?
+  queuedAt                  DateTime                     @default(now())
+  lastAttemptAt             DateTime?
+  nextAttemptAt             DateTime?
+  deadLetteredAt            DateTime?
+  failureCategory           String?
+  sentAt                    DateTime?
+  nextDeliveryReportPollAt  DateTime?
+  deliveredAt               DateTime?
+  failedAt                  DateTime?
+  suppressedAt              DateTime?
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
+  tenant                    Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  receipt                   Receipt?                     @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict)
+  outboxEvent               OutboxEvent                  @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
+  routingDecision           NotificationRoutingDecision? @relation("SmsMessageRoutingDecision", map: "SmsMessage_routingDecision_fkey", fields: [tenantId, routingDecisionCustomerId, routingDecisionId], references: [tenantId, customerId, id], onDelete: Restrict, onUpdate: Restrict)
+  ledgerEntry               LoyaltyLedgerEntry?          @relation(fields: [tenantId, ledgerEntryId], references: [tenantId, id], onDelete: Restrict)
+  redemption                Redemption?                  @relation(fields: [tenantId, redemptionId], references: [tenantId, id], onDelete: Restrict)
+  adjustment                Adjustment?                  @relation(fields: [tenantId, adjustmentId], references: [tenantId, id], onDelete: Restrict)
+  card                      Card?                        @relation(fields: [tenantId, cardId], references: [tenantId, id], onDelete: Restrict)
 
   @@unique([tenantId, outboxEventId])
+  @@index([tenantId, routingDecisionCustomerId, routingDecisionId], map: "SmsMessage_routingDecision_scope_idx")
   @@index([tenantId, status, queuedAt])
   @@index([tenantId, receiptId])
   @@index([tenantId, ledgerEntryId])
@@ -902,22 +943,25 @@ model SmsMessage {
 }
 
 model CreditExpiryReminder {
-  id                String      @id @default(uuid())
+  id                String                       @id @default(uuid())
   tenantId          String
   customerId        String
   reminderDate      DateTime
   totalExpiringKobo BigInt
   earliestExpiresAt DateTime
   latestExpiresAt   DateTime
-  outboxEventId     String      @unique
-  createdAt         DateTime    @default(now())
-  tenant            Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  customer          Customer    @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
-  outboxEvent       OutboxEvent @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
+  outboxEventId     String?                      @unique
+  routingDecisionId String?
+  createdAt         DateTime                     @default(now())
+  tenant            Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer          Customer                     @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  outboxEvent       OutboxEvent?                 @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
+  routingDecision   NotificationRoutingDecision? @relation(fields: [tenantId, customerId, routingDecisionId], references: [tenantId, customerId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
   @@unique([tenantId, customerId, reminderDate])
   @@unique([tenantId, outboxEventId])
+  @@unique([tenantId, customerId, routingDecisionId])
   @@index([tenantId, reminderDate])
 }
 
@@ -1277,4 +1321,768 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([actorId, createdAt])
   @@index([actorTenantId, actorId])
+}
+
+enum NotificationChannel {
+  SMS
+  WHATSAPP
+  EMAIL
+  NONE
+}
+
+enum NotificationType {
+  EARN_CONFIRMED            @map("earn-confirmed")
+  REDEMPTION_CONFIRMED      @map("redemption-confirmed")
+  TRANSACTION_REVERSED      @map("transaction-reversed")
+  BALANCE_ADJUSTED          @map("balance-adjusted")
+  CARD_REPLACED             @map("card-replaced")
+  CREDIT_EXPIRY_REMINDER_V1 @map("credit-expiry-reminder-v1")
+}
+
+enum NotificationPurpose {
+  TRANSACTIONAL_NOTIFICATIONS
+}
+
+enum ConsentStateStatus {
+  ACTIVE
+  WITHDRAWN
+  SUPERSEDED
+}
+
+enum ReservationState {
+  NONE
+  ACTIVE
+  CONFLICT
+  UNKNOWN
+}
+
+enum WhatsAppDeliveryStatus {
+  QUEUED
+  ACCEPTED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  SUPPRESSED
+}
+
+enum WhatsAppReconciliationState {
+  NONE
+  REQUIRED
+  RESOLVED
+}
+
+enum WhatsAppCapacityAlertLevel {
+  NORMAL
+  WARNING
+  CRITICAL
+  SATURATED
+}
+
+enum ConsentEventAction {
+  GRANT
+  WITHDRAW
+  SUPERSEDE
+}
+
+enum EvidenceCaptureMethod {
+  CUSTOMER_DIRECT
+  STAFF_ASSISTED
+  SYSTEM
+}
+
+enum NotificationSubmissionState {
+  NEVER_SUBMITTED
+  RESERVED_INCONCLUSIVE
+  IN_FLIGHT
+  PROVIDER_ACCEPTED
+  OUTCOME_UNKNOWN
+  CONFIRMED_NON_SUBMISSION
+}
+
+enum NotificationIntentDisposition {
+  OPEN
+  SUPPRESSED
+  COMPLETED
+}
+
+enum NotificationSubmissionTransition {
+  RESERVATION_ACQUIRED
+  RESERVATION_REASSIGNED
+  RESERVATION_RELEASED
+  SUBMISSION_STARTED
+  CONFIRMED_NON_SUBMISSION
+  PROVIDER_ACCEPTED
+  OUTCOME_UNKNOWN
+  RECONCILIATION_REQUIRED
+  SUPPRESSED
+  FALLBACK_ROUTE_SELECTED
+}
+
+enum NotificationNonSubmissionProof {
+  LOCAL_PRE_SEND
+  DOCUMENTED_PROVIDER_REJECTION
+}
+
+enum WhatsAppTemplateStatus {
+  UNKNOWN
+  UNAPPROVED
+  APPROVED
+  PAUSED
+  REJECTED
+  DISABLED
+}
+
+model CustomerNotificationPreference {
+  id                String                                @id @default(uuid())
+  tenantId          String
+  customerId        String
+  channel           NotificationChannel?
+  source            String
+  actorReference    String?
+  changedAt         DateTime
+  version           Int
+  evidenceReference String?
+  tenant            Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer          Customer                              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  currentEventId    String?
+  events            CustomerNotificationPreferenceEvent[] @relation("PreferenceEvents")
+  currentEvent      CustomerNotificationPreferenceEvent?  @relation("PreferenceCurrent", fields: [tenantId, customerId, currentEventId], references: [tenantId, customerId, id], onDelete: Restrict)
+
+  @@unique([tenantId, customerId])
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerId, id])
+  @@unique([tenantId, customerId, currentEventId])
+  @@index([tenantId, channel])
+}
+
+model CustomerNotificationPreferenceEvent {
+  id                           String                             @id @default(uuid())
+  tenantId                     String
+  customerId                   String
+  preferenceId                 String
+  channel                      NotificationChannel?
+  source                       String
+  actorReference               String?
+  changedAt                    DateTime
+  version                      Int
+  evidenceReference            String?
+  tenant                       Tenant                             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer                     Customer                           @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  preference                   CustomerNotificationPreference     @relation("PreferenceEvents", fields: [tenantId, customerId, preferenceId], references: [tenantId, customerId, id], onDelete: Restrict)
+  currentFor                   CustomerNotificationPreference[]   @relation("PreferenceCurrent")
+  routeEvidence                NotificationRoutingDecision[]      @relation("RoutePreferenceEvidence")
+  revisionEvidence             NotificationRouteRevision[]        @relation("RevisionPreferenceEvidence")
+  submissionStateEventEvidence NotificationSubmissionStateEvent[] @relation("SubmissionPreferenceEvidence")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerId, id])
+  @@unique([tenantId, customerId, version])
+  @@index([tenantId, customerId, changedAt])
+}
+
+model WhatsAppConsentState {
+  id                     String                @id @default(uuid())
+  tenantId               String
+  customerId             String
+  channel                NotificationChannel   @default(WHATSAPP)
+  purpose                NotificationPurpose   @default(TRANSACTIONAL_NOTIFICATIONS)
+  status                 ConsentStateStatus
+  authorized             Boolean
+  notificationTypes      NotificationType[]
+  noticeVersion          Int
+  validFrom              DateTime
+  validUntil             DateTime?
+  captureMethod          EvidenceCaptureMethod
+  directCustomerEvidence Boolean
+  capturedAt             DateTime
+  actorReference         String?
+  evidenceReference      String?
+  currentEventId         String
+  currentEvent           WhatsAppConsentEvent  @relation("ConsentCurrent", fields: [tenantId, customerId, purpose, currentEventId], references: [tenantId, customerId, purpose, id], onDelete: Restrict)
+  tenant                 Tenant                @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer               Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, customerId, purpose])
+  @@unique([tenantId, customerId, purpose, id])
+  @@unique([tenantId, customerId, purpose, currentEventId])
+  @@index([tenantId, customerId, purpose, status, validUntil])
+}
+
+model WhatsAppConsentEvent {
+  id                           String                             @id @default(uuid())
+  tenantId                     String
+  customerId                   String
+  channel                      NotificationChannel                @default(WHATSAPP)
+  purpose                      NotificationPurpose                @default(TRANSACTIONAL_NOTIFICATIONS)
+  action                       ConsentEventAction
+  authorized                   Boolean
+  notificationTypes            NotificationType[]
+  noticeVersion                Int
+  validFrom                    DateTime
+  validUntil                   DateTime?
+  captureMethod                EvidenceCaptureMethod
+  directCustomerEvidence       Boolean
+  capturedAt                   DateTime
+  actorReference               String?
+  evidenceReference            String?
+  supersedesEventId            String?
+  supersedesEvent              WhatsAppConsentEvent?              @relation("ConsentSupersession", fields: [tenantId, customerId, purpose, supersedesEventId], references: [tenantId, customerId, purpose, id], onDelete: Restrict, onUpdate: Restrict)
+  supersededEvents             WhatsAppConsentEvent[]             @relation("ConsentSupersession")
+  tenant                       Tenant                             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer                     Customer                           @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  currentFor                   WhatsAppConsentState[]             @relation("ConsentCurrent")
+  routeEvidence                NotificationRoutingDecision[]      @relation("RouteConsentEvidence")
+  revisionEvidence             NotificationRouteRevision[]        @relation("RevisionConsentEvidence")
+  submissionStateEventEvidence NotificationSubmissionStateEvent[] @relation("SubmissionConsentEvidence")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerId, purpose, id])
+  @@index([tenantId, customerId, purpose, capturedAt])
+  @@index([tenantId, customerId, purpose, supersedesEventId])
+}
+
+model SmsFallbackAuthorization {
+  id                     String                          @id @default(uuid())
+  tenantId               String
+  customerId             String
+  notificationType       NotificationType
+  channel                NotificationChannel             @default(SMS)
+  purpose                NotificationPurpose             @default(TRANSACTIONAL_NOTIFICATIONS)
+  authorized             Boolean
+  validFrom              DateTime
+  validUntil             DateTime?
+  captureMethod          EvidenceCaptureMethod
+  directCustomerEvidence Boolean
+  capturedAt             DateTime
+  actorReference         String?
+  evidenceReference      String?
+  events                 SmsFallbackAuthorizationEvent[] @relation("FallbackEvents")
+  currentEventId         String?
+  currentEvent           SmsFallbackAuthorizationEvent?  @relation("FallbackCurrent", fields: [tenantId, customerId, notificationType, purpose, currentEventId], references: [tenantId, customerId, notificationType, purpose, id], onDelete: Restrict)
+  tenant                 Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer               Customer                        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, customerId, notificationType, purpose], map: "SmsFallbackAuthorization_scope_key")
+  @@unique([tenantId, customerId, notificationType, purpose, id], map: "SmsFallbackAuthorization_event_scope_key")
+  @@unique([tenantId, customerId, notificationType, purpose, currentEventId])
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId, notificationType, authorized, validUntil])
+}
+
+model SmsFallbackAuthorizationEvent {
+  id                           String                             @id @default(uuid())
+  tenantId                     String
+  customerId                   String
+  authorizationId              String
+  notificationType             NotificationType
+  channel                      NotificationChannel                @default(SMS)
+  purpose                      NotificationPurpose                @default(TRANSACTIONAL_NOTIFICATIONS)
+  authorized                   Boolean
+  validFrom                    DateTime
+  validUntil                   DateTime?
+  captureMethod                EvidenceCaptureMethod
+  directCustomerEvidence       Boolean
+  capturedAt                   DateTime
+  actorReference               String?
+  evidenceReference            String?
+  tenant                       Tenant                             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer                     Customer                           @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  authorization                SmsFallbackAuthorization           @relation("FallbackEvents", fields: [tenantId, customerId, notificationType, purpose, authorizationId], references: [tenantId, customerId, notificationType, purpose, id], onDelete: Restrict)
+  currentFor                   SmsFallbackAuthorization[]         @relation("FallbackCurrent")
+  routeEvidence                NotificationRoutingDecision[]      @relation("RouteFallbackEvidence")
+  revisionEvidence             NotificationRouteRevision[]        @relation("RevisionFallbackEvidence")
+  submissionStateEventEvidence NotificationSubmissionStateEvent[] @relation("SubmissionFallbackEvidence")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerId, notificationType, purpose, id])
+  @@index([tenantId, customerId, notificationType, capturedAt])
+}
+
+model WhatsAppTenantIntegration {
+  id                         String                      @id @default(uuid())
+  tenantId                   String
+  wabaId                     String
+  enabled                    Boolean                     @default(false)
+  phoneNumberId              String                      @unique
+  accessTokenSecretReference String?
+  appSecretReference         String?
+  verificationTokenReference String?
+  createdAt                  DateTime                    @default(now())
+  tenant                     Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  controls                   WhatsAppDispatchControl[]
+  templates                  WhatsAppTemplateBinding[]
+  messages                   WhatsAppMessage[]
+  whatsAppWebhookInboxes     WhatsAppWebhookInbox[]
+  capacityAlertState         WhatsAppCapacityAlertState?
+
+  @@unique([tenantId, id])
+  @@index([tenantId, wabaId])
+}
+
+model WhatsAppTemplateBinding {
+  id                  String                    @id @default(uuid())
+  tenantId            String
+  integrationId       String
+  notificationType    NotificationType
+  templateName        String
+  templateId          String?
+  language            String
+  category            String?
+  version             Int
+  status              WhatsAppTemplateStatus    @default(UNKNOWN)
+  enabled             Boolean                   @default(false)
+  approvedAt          DateTime?
+  statusVerifiedAt    DateTime?
+  parameterFormat     String?
+  expectedParameters  Json?
+  approvedContentHash String?
+  tenant              Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  integration         WhatsAppTenantIntegration @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  messages            WhatsAppMessage[]
+
+  @@unique([tenantId, integrationId, notificationType, version])
+  @@unique([tenantId, integrationId, id])
+  @@unique([tenantId, id])
+  @@index([tenantId, integrationId, notificationType, status])
+}
+
+model WhatsAppDispatchControl {
+  id             String                         @id @default(uuid())
+  tenantId       String
+  integrationId  String
+  enabled        Boolean                        @default(false)
+  changedAt      DateTime                       @default(now())
+  actorReference String?
+  reason         String?
+  tenant         Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  integration    WhatsAppTenantIntegration      @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  events         WhatsAppDispatchControlEvent[]
+
+  @@unique([tenantId, integrationId])
+  @@unique([tenantId, id])
+}
+
+model WhatsAppDispatchControlEvent {
+  id             String                  @id @default(uuid())
+  tenantId       String
+  controlId      String
+  enabled        Boolean
+  changedAt      DateTime
+  actorReference String?
+  reason         String?
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  control        WhatsAppDispatchControl @relation(fields: [tenantId, controlId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, controlId, changedAt])
+}
+
+model NotificationRoutingDecision {
+  id                     String                               @id @default(uuid())
+  tenantId               String
+  customerId             String
+  notificationType       NotificationType
+  occurrenceId           String
+  purpose                NotificationPurpose                  @default(TRANSACTIONAL_NOTIFICATIONS)
+  channel                NotificationChannel?
+  decision               String
+  action                 String
+  reason                 String
+  preferenceEvidenceId   String?
+  consentEvidenceId      String?
+  fallbackEvidenceId     String?
+  submissionState        NotificationSubmissionState          @default(NEVER_SUBMITTED)
+  reservationState       ReservationState                     @default(NONE)
+  intentDisposition      NotificationIntentDisposition        @default(OPEN)
+  reservationOwnerId     String?
+  reservationTokenHash   String?
+  reservationFence       Int                                  @default(0)
+  reservationExpiresAt   DateTime?
+  transitionVersion      Int                                  @default(0)
+  reconciliationRequired Boolean                              @default(false)
+  createdAt              DateTime                             @default(now())
+  tenant                 Tenant                               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer               Customer                             @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  preferenceEvidence     CustomerNotificationPreferenceEvent? @relation("RoutePreferenceEvidence", fields: [tenantId, customerId, preferenceEvidenceId], references: [tenantId, customerId, id], onDelete: Restrict)
+  consentEvidence        WhatsAppConsentEvent?                @relation("RouteConsentEvidence", fields: [tenantId, customerId, purpose, consentEvidenceId], references: [tenantId, customerId, purpose, id], onDelete: Restrict)
+  fallbackEvidence       SmsFallbackAuthorizationEvent?       @relation("RouteFallbackEvidence", fields: [tenantId, customerId, notificationType, purpose, fallbackEvidenceId], references: [tenantId, customerId, notificationType, purpose, id], onDelete: Restrict)
+  revisions              NotificationRouteRevision[]
+  submissionStateEvents  NotificationSubmissionStateEvent[]
+  whatsappMessage        WhatsAppMessage?
+  smsMessages            SmsMessage[]                         @relation("SmsMessageRoutingDecision")
+  creditExpiryReminder   CreditExpiryReminder?
+
+  @@unique([tenantId, customerId, notificationType, occurrenceId], map: "NotificationRoutingDecision_identity_key")
+  @@unique([tenantId, customerId, id])
+  @@unique([tenantId, customerId, notificationType, id], map: "NotificationRoutingDecision_scope_id_key")
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId, createdAt])
+}
+
+model NotificationSubmissionStateEvent {
+  id                   String                               @id @default(uuid())
+  tenantId             String
+  customerId           String
+  notificationType     NotificationType
+  purpose              NotificationPurpose                  @default(TRANSACTIONAL_NOTIFICATIONS)
+  routingDecisionId    String
+  transitionVersion    Int
+  channel              NotificationChannel
+  transition           NotificationSubmissionTransition
+  fromSubmissionState  NotificationSubmissionState
+  toSubmissionState    NotificationSubmissionState
+  fromReservationState ReservationState
+  toReservationState   ReservationState
+  intentDisposition    NotificationIntentDisposition
+  reservationFence     Int
+  reservationOwnerId   String?
+  preferenceEvidenceId String?
+  consentEvidenceId    String?
+  fallbackEvidenceId   String?
+  providerMessageId    String?
+  nonSubmissionProof   NotificationNonSubmissionProof?
+  proofReference       String?
+  safeFailureCategory  String?
+  occurredAt           DateTime                             @default(now())
+  tenant               Tenant                               @relation(fields: [tenantId], references: [id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_tenant_fkey")
+  customer             Customer                             @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_customer_fkey")
+  routingDecision      NotificationRoutingDecision          @relation(fields: [tenantId, customerId, notificationType, routingDecisionId], references: [tenantId, customerId, notificationType, id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_route_fkey")
+  preferenceEvidence   CustomerNotificationPreferenceEvent? @relation("SubmissionPreferenceEvidence", fields: [tenantId, customerId, preferenceEvidenceId], references: [tenantId, customerId, id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_preferenceEvidence_fkey")
+  consentEvidence      WhatsAppConsentEvent?                @relation("SubmissionConsentEvidence", fields: [tenantId, customerId, purpose, consentEvidenceId], references: [tenantId, customerId, purpose, id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_consentEvidence_fkey")
+  fallbackEvidence     SmsFallbackAuthorizationEvent?       @relation("SubmissionFallbackEvidence", fields: [tenantId, customerId, notificationType, purpose, fallbackEvidenceId], references: [tenantId, customerId, notificationType, purpose, id], onDelete: Restrict, map: "NotificationSubmissionStateEvent_fallbackEvidence_fkey")
+
+  @@unique([tenantId, id], map: "NotificationSubmissionStateEvent_tenantId_id_key")
+  @@unique([tenantId, routingDecisionId, transitionVersion], map: "NotificationSubmissionStateEvent_identity_version_key")
+  @@index([tenantId, routingDecisionId, occurredAt], map: "NotificationSubmissionStateEvent_route_time_idx")
+}
+
+model NotificationRouteRevision {
+  id                   String                               @id @default(uuid())
+  tenantId             String
+  customerId           String
+  notificationType     NotificationType
+  purpose              NotificationPurpose                  @default(TRANSACTIONAL_NOTIFICATIONS)
+  decisionId           String
+  revision             Int
+  channel              NotificationChannel?
+  decision             String
+  action               String
+  reason               String
+  preferenceEvidenceId String?
+  consentEvidenceId    String?
+  fallbackEvidenceId   String?
+  createdAt            DateTime                             @default(now())
+  tenant               Tenant                               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  routingDecision      NotificationRoutingDecision          @relation(fields: [tenantId, customerId, notificationType, decisionId], references: [tenantId, customerId, notificationType, id], onDelete: Restrict)
+  preferenceEvidence   CustomerNotificationPreferenceEvent? @relation("RevisionPreferenceEvidence", map: "RouteRevision_preferenceEvidence_fkey", fields: [tenantId, customerId, preferenceEvidenceId], references: [tenantId, customerId, id], onDelete: Restrict)
+  consentEvidence      WhatsAppConsentEvent?                @relation("RevisionConsentEvidence", map: "RouteRevision_consentEvidence_fkey", fields: [tenantId, customerId, purpose, consentEvidenceId], references: [tenantId, customerId, purpose, id], onDelete: Restrict)
+  fallbackEvidence     SmsFallbackAuthorizationEvent?       @relation("RevisionFallbackEvidence", map: "RouteRevision_fallbackEvidence_fkey", fields: [tenantId, customerId, notificationType, purpose, fallbackEvidenceId], references: [tenantId, customerId, notificationType, purpose, id], onDelete: Restrict)
+
+  @@unique([tenantId, decisionId, revision])
+  @@unique([tenantId, customerId, notificationType, id])
+  @@index([tenantId, decisionId, createdAt])
+}
+
+model WhatsAppMessage {
+  id                       String                      @id @default(uuid())
+  tenantId                 String
+  customerId               String
+  routingDecisionId        String
+  integrationId            String
+  outboxEventId            String?
+  templateBindingId        String?
+  templateNameSnapshot     String?
+  templateLanguageSnapshot String?
+  submissionState          NotificationSubmissionState @default(NEVER_SUBMITTED)
+  reservationState         ReservationState            @default(NONE)
+  deliveryStatus           WhatsAppDeliveryStatus      @default(QUEUED)
+  reconciliationState      WhatsAppReconciliationState @default(NONE)
+  providerMessageId        String?
+  queuedAt                 DateTime                    @default(now())
+  nextAttemptAt            DateTime?
+  acceptedAt               DateTime?
+  sentAt                   DateTime?
+  deliveredAt              DateTime?
+  readAt                   DateTime?
+  failedAt                 DateTime?
+  failureCategory          String?
+  reconciliationRequired   Boolean                     @default(false)
+  tenant                   Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  customer                 Customer                    @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Restrict)
+  routingDecision          NotificationRoutingDecision @relation(fields: [tenantId, customerId, routingDecisionId], references: [tenantId, customerId, id], onDelete: Restrict)
+  templateBinding          WhatsAppTemplateBinding?    @relation(fields: [tenantId, integrationId, templateBindingId], references: [tenantId, integrationId, id], onDelete: Restrict)
+  integration              WhatsAppTenantIntegration   @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  outboxEvent              OutboxEvent?                @relation(fields: [tenantId, outboxEventId], references: [tenantId, id], onDelete: Restrict)
+  attempts                 WhatsAppSubmissionAttempt[]
+  webhookEvents            WhatsAppWebhookInbox[]
+  spendReservation         WhatsAppSpendReservation?
+
+  @@unique([tenantId, routingDecisionId])
+  @@unique([tenantId, customerId, routingDecisionId])
+  @@unique([tenantId, outboxEventId])
+  @@unique([tenantId, id])
+  @@unique([tenantId, integrationId, id])
+  @@index([tenantId, deliveryStatus, nextAttemptAt, queuedAt])
+  @@index([tenantId, providerMessageId])
+}
+
+model WhatsAppSubmissionAttempt {
+  id                  String                      @id @default(uuid())
+  tenantId            String
+  messageId           String
+  state               NotificationSubmissionState
+  attemptNumber       Int
+  attemptedAt         DateTime                    @default(now())
+  completedAt         DateTime?
+  providerMessageId   String?
+  safeFailureCategory String?
+  tenant              Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  message             WhatsAppMessage             @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, messageId, attemptNumber])
+  @@index([tenantId, messageId, attemptedAt])
+}
+
+model WhatsAppWebhookInbox {
+  id                          String                    @id @default(uuid())
+  tenantId                    String
+  integrationId               String
+  messageId                   String?
+  deduplicationKey            String
+  providerMessageId           String?
+  normalizedStatus            String
+  providerEventAt             DateTime?
+  receivedAt                  DateTime                  @default(now())
+  authenticated               Boolean
+  processingState             String                    @default("PENDING")
+  processedAt                 DateTime?
+  safeProcessingErrorCategory String?
+  tenant                      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  integration                 WhatsAppTenantIntegration @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  message                     WhatsAppMessage?          @relation(fields: [tenantId, integrationId, messageId], references: [tenantId, integrationId, id], onDelete: Restrict)
+
+  @@unique([tenantId, deduplicationKey])
+  @@unique([tenantId, id])
+  @@index([tenantId, processingState, receivedAt])
+}
+
+model WhatsAppCapacityAlertState {
+  id               String                     @id @default(uuid())
+  tenantId         String
+  integrationId    String
+  policyVersion    String
+  state            WhatsAppCapacityAlertLevel @default(NORMAL)
+  generation       Int                        @default(0)
+  pendingCount     Int                        @default(0)
+  retainedCount    Int                        @default(0)
+  pendingLimit     Int
+  retainedLimit    Int
+  lastTransitionAt DateTime?
+  updatedAt        DateTime                   @updatedAt
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  integration      WhatsAppTenantIntegration  @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, integrationId])
+  @@unique([tenantId, id])
+  @@index([tenantId, state])
+}
+
+enum WhatsAppPolicyType {
+  OPERATIONS_ACCESS
+  CAPACITY
+  RETENTION
+  SPEND
+}
+
+enum WhatsAppPolicyScopeType {
+  TENANT
+}
+
+enum WhatsAppPolicyDecisionStatus {
+  APPROVED
+  REVOKED
+  SUPERSEDED
+}
+
+enum WhatsAppPolicyApproverGrantEventType {
+  REVOKED
+}
+
+enum WhatsAppSpendReservationStatus {
+  RESERVED
+  OUTCOME_UNKNOWN
+  AWAITING_ACTUAL
+  RELEASED_NON_SUBMISSION
+  ACTUAL_RECONCILED
+}
+
+enum WhatsAppSpendLedgerEventType {
+  RESERVED
+  CONFIRMED_NON_SUBMISSION_RELEASED
+  OUTCOME_UNKNOWN
+  AWAITING_ACTUAL
+  ACTUAL_CHARGE_RECONCILED
+}
+
+model WhatsAppPolicyApproverGrant {
+  id                     String                             @id @default(uuid())
+  approverTenantId       String
+  approverUserId         String
+  policyType             WhatsAppPolicyType
+  scopeType              WhatsAppPolicyScopeType
+  scopeKey               String
+  scopeTenantId          String
+  validFrom              DateTime
+  validUntil             DateTime?
+  sourceReference        String
+  provisionedByReference String
+  provisionedAt          DateTime                           @default(now())
+  approver               User                               @relation("WhatsAppPolicyGrantApprover", fields: [approverTenantId, approverUserId], references: [tenantId, id], onDelete: Restrict)
+  scopeTenant            Tenant                             @relation("WhatsAppPolicyGrantScope", fields: [scopeTenantId], references: [id], onDelete: Restrict)
+  revocations            WhatsAppPolicyApproverGrantEvent[]
+  approvalEvents         WhatsAppPolicyApprovalEvent[]
+
+  @@unique([approverTenantId, id])
+  @@index([approverTenantId, approverUserId, policyType, scopeKey, validFrom])
+  @@index([scopeTenantId, policyType, scopeKey])
+}
+
+model WhatsAppPolicyApproverGrantEvent {
+  id               String                               @id @default(uuid())
+  approverTenantId String
+  grantId          String
+  actorTenantId    String
+  actorUserId      String
+  eventType        WhatsAppPolicyApproverGrantEventType
+  reasonCode       String
+  sourceReference  String
+  occurredAt       DateTime                             @default(now())
+  grant            WhatsAppPolicyApproverGrant          @relation(fields: [approverTenantId, grantId], references: [approverTenantId, id], onDelete: Restrict)
+  actor            User                                 @relation("WhatsAppPolicyGrantRevoker", fields: [actorTenantId, actorUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([approverTenantId, id])
+  @@index([approverTenantId, grantId, occurredAt])
+}
+
+model WhatsAppOperationalPolicy {
+  id                String                        @id @default(uuid())
+  policyType        WhatsAppPolicyType
+  scopeType         WhatsAppPolicyScopeType
+  scopeKey          String
+  tenantId          String
+  version           String
+  policyDocument    Json
+  createdByTenantId String
+  createdByUserId   String
+  createdAt         DateTime                      @default(now())
+  tenant            Tenant                        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  createdBy         User                          @relation("WhatsAppPolicyCreator", fields: [createdByTenantId, createdByUserId], references: [tenantId, id], onDelete: Restrict)
+  decisionEvents    WhatsAppPolicyApprovalEvent[]
+  spendPeriods      WhatsAppSpendPeriod[]
+
+  @@unique([policyType, scopeKey, version])
+  @@unique([tenantId, id])
+  @@index([tenantId, policyType, scopeKey, createdAt])
+}
+
+model WhatsAppPolicyApprovalEvent {
+  id               String                       @id @default(uuid())
+  tenantId         String
+  policyId         String
+  revision         Int
+  status           WhatsAppPolicyDecisionStatus
+  approverTenantId String
+  approverUserId   String
+  approverGrantId  String
+  sourceReference  String
+  reasonCode       String
+  requestId        String
+  effectiveFrom    DateTime?
+  effectiveUntil   DateTime?
+  supersededById   String?
+  occurredAt       DateTime                     @default(now())
+  policy           WhatsAppOperationalPolicy    @relation(fields: [tenantId, policyId], references: [tenantId, id], onDelete: Restrict)
+  approver         User                         @relation("WhatsAppPolicyDecisionApprover", fields: [approverTenantId, approverUserId], references: [tenantId, id], onDelete: Restrict)
+  approverGrant    WhatsAppPolicyApproverGrant  @relation(fields: [approverTenantId, approverGrantId], references: [approverTenantId, id], onDelete: Restrict)
+
+  @@unique([policyId, revision])
+  @@unique([requestId])
+  @@index([tenantId, policyId, occurredAt])
+  @@index([approverTenantId, approverUserId, occurredAt])
+}
+
+model WhatsAppSpendPeriod {
+  id                  String                     @id @default(uuid())
+  tenantId            String
+  policyId            String
+  policyVersion       String
+  periodStart         DateTime
+  periodEnd           DateTime
+  currency            String
+  priceSourceVersion  String
+  unitPriceMinorUnits BigInt
+  softLimitMinorUnits BigInt?
+  hardLimitMinorUnits BigInt
+  createdAt           DateTime                   @default(now())
+  tenant              Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  policy              WhatsAppOperationalPolicy  @relation(fields: [tenantId, policyId], references: [tenantId, id], onDelete: Restrict)
+  reservations        WhatsAppSpendReservation[]
+
+  @@unique([tenantId, policyId])
+  @@unique([tenantId, id])
+  @@index([tenantId, periodStart, periodEnd])
+}
+
+model WhatsAppSpendReservation {
+  id                     String                         @id @default(uuid())
+  tenantId               String
+  periodId               String
+  messageId              String
+  policyVersion          String
+  priceSourceVersion     String
+  currency               String
+  estimatedMinorUnits    BigInt
+  actualChargeMinorUnits BigInt?
+  actualSourceReference  String?
+  actualSourceVersion    String?
+  status                 WhatsAppSpendReservationStatus @default(RESERVED)
+  revision               Int                            @default(1)
+  createdAt              DateTime                       @default(now())
+  updatedAt              DateTime                       @updatedAt
+  tenant                 Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  period                 WhatsAppSpendPeriod            @relation(fields: [tenantId, periodId], references: [tenantId, id], onDelete: Restrict)
+  message                WhatsAppMessage                @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Restrict)
+  events                 WhatsAppSpendLedgerEvent[]
+
+  @@unique([tenantId, messageId])
+  @@unique([tenantId, id])
+  @@index([tenantId, periodId, status])
+}
+
+model WhatsAppSpendLedgerEvent {
+  id                     String                       @id @default(uuid())
+  tenantId               String
+  reservationId          String
+  revision               Int
+  eventType              WhatsAppSpendLedgerEventType
+  currency               String
+  estimatedMinorUnits    BigInt?
+  actualChargeMinorUnits BigInt?
+  sourceEventReference   String?
+  sourceVersion          String?
+  deduplicationKey       String?
+  reasonCode             String?
+  actorTenantId          String?
+  actorUserId            String?
+  occurredAt             DateTime                     @default(now())
+  tenant                 Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  reservation            WhatsAppSpendReservation     @relation(fields: [tenantId, reservationId], references: [tenantId, id], onDelete: Restrict)
+  actor                  User?                        @relation("WhatsAppSpendLedgerActor", fields: [actorTenantId, actorUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, reservationId, revision])
+  @@unique([tenantId, deduplicationKey])
+  @@index([tenantId, reservationId, occurredAt])
 }
