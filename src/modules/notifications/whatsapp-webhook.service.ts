@@ -37,7 +37,7 @@ export interface WhatsAppWebhookSecretResolver {
 
 @Injectable()
 export class UnavailableWhatsAppWebhookSecretResolver implements WhatsAppWebhookSecretResolver {
-  resolveSecret(_request: WhatsAppWebhookSecretRequest): Promise<null> {
+  resolveSecret(): Promise<null> {
     return Promise.resolve(null);
   }
 }
