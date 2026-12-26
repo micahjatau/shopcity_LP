@@ -70,6 +70,7 @@ export interface WhatsAppAccessTokenResolver {
 
 export type WhatsAppProviderRuntimeConfiguration = Readonly<{
   enabled: boolean;
+  previewDeployment: boolean;
   timeoutMs: number;
   templateStatusMaxAgeMs?: number;
 }>;
@@ -96,6 +97,9 @@ export class WhatsAppCloudApiProvider implements WhatsAppProvider {
   async sendTemplate(
     input: WhatsAppProviderInput,
   ): Promise<WhatsAppProviderOutcome> {
+    if (this.runtime.previewDeployment) {
+      return confirmedNonSubmission('whatsapp.preview_dispatch_disabled');
+    }
     if (!this.runtime.enabled) {
       return confirmedNonSubmission('whatsapp.disabled');
     }

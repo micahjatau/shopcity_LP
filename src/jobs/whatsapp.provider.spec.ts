@@ -6,12 +6,16 @@ import {
 import type { WhatsAppTenantConfigurationResolver } from './whatsapp.configuration';
 import {
   normalizeWhatsAppRecipient,
+  WhatsAppCloudApiProvider,
   WHATSAPP_GRAPH_API_VERSION,
   type WhatsAppAccessTokenResolver,
   type WhatsAppProviderDependencies,
   type WhatsAppProviderInput,
 } from './whatsapp.provider';
-import { createWhatsAppProvider } from './whatsapp.provider.factory';
+import {
+  createWhatsAppProvider,
+  isWhatsAppPreviewDeployment,
+} from './whatsapp.provider.factory';
 
 const tenantId = '10000000-0000-4000-8000-000000000001';
 const integrationId = '20000000-0000-4000-8000-000000000002';
@@ -121,6 +125,7 @@ function makeDependencies(options?: {
 function enabledRuntime(overrides: Record<string, unknown> = {}) {
   return {
     enabled: true,
+    previewDeployment: false,
     timeoutMs: 5000,
     templateStatusMaxAgeMs: 60000,
     ...overrides,
@@ -143,7 +148,7 @@ describe('WhatsApp Cloud API provider', () => {
     const { dependencies, resolveTenantConfiguration, resolveAccessToken } =
       makeDependencies({ fetcher });
     const provider = createWhatsAppProvider(
-      { enabled: false, timeoutMs: 10000 },
+      { enabled: false, previewDeployment: false, timeoutMs: 10000 },
       dependencies,
     );
 
@@ -156,6 +161,57 @@ describe('WhatsApp Cloud API provider', () => {
     expect(
       outcome.kind === 'confirmed-non-submission' && outcome.proofReference,
     ).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(resolveTenantConfiguration).not.toHaveBeenCalled();
+    expect(resolveAccessToken).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('recognizes either exact Preview deployment marker as a dispatch denial', () => {
+    expect(isWhatsAppPreviewDeployment('preview', 'production')).toBe(true);
+    expect(isWhatsAppPreviewDeployment('production', 'preview')).toBe(true);
+    expect(isWhatsAppPreviewDeployment('production', 'production')).toBe(false);
+    expect(isWhatsAppPreviewDeployment(undefined, undefined)).toBe(false);
+  });
+
+  it('denies Preview outbound dispatch before tenant or credential resolution even when enabled', async () => {
+    const fetcher = makeFetcher(
+      response(200, { messages: [{ id: 'wamid.HBgLMOCKTEST' }] }),
+    );
+    const { dependencies, resolveTenantConfiguration, resolveAccessToken } =
+      makeDependencies({ fetcher });
+    const provider = createWhatsAppProvider(
+      enabledRuntime({ previewDeployment: true }),
+      dependencies,
+    );
+
+    const outcome = await provider.sendTemplate(templateInput);
+    expect(outcome).toMatchObject({
+      kind: 'confirmed-non-submission',
+      proof: 'LOCAL_PRE_SEND',
+      safeFailureCategory: 'whatsapp.preview_dispatch_disabled',
+    });
+    expect(resolveTenantConfiguration).not.toHaveBeenCalled();
+    expect(resolveAccessToken).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Cloud API provider Preview guard when constructed directly', async () => {
+    const fetcher = makeFetcher(
+      response(200, { messages: [{ id: 'wamid.HBgLMOCKTEST' }] }),
+    );
+    const { dependencies, resolveTenantConfiguration, resolveAccessToken } =
+      makeDependencies({ fetcher });
+    const provider = new WhatsAppCloudApiProvider(
+      enabledRuntime({ previewDeployment: true }),
+      dependencies,
+    );
+
+    const outcome = await provider.sendTemplate(templateInput);
+    expect(outcome).toMatchObject({
+      kind: 'confirmed-non-submission',
+      proof: 'LOCAL_PRE_SEND',
+      safeFailureCategory: 'whatsapp.preview_dispatch_disabled',
+    });
     expect(resolveTenantConfiguration).not.toHaveBeenCalled();
     expect(resolveAccessToken).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();

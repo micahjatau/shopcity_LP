@@ -1107,3 +1107,10 @@ Missing, malformed, ambiguous, or invalid secret configuration MUST resolve to n
 - **WHEN** `WHATSAPP_ENABLED` is unset or false
 - **THEN** no access token is resolved and no provider request is made
 - **AND** secret resolution does not authorize an external webhook callback
+
+#### Scenario: Preview cannot dispatch even when send gates are enabled
+
+- **WHEN** either `VERCEL_ENV=preview` or `SHOPCITY_DEPLOYMENT_ENV=preview`, even if `WHATSAPP_ENABLED`, tenant dispatch controls, and a scoped access-token reference are otherwise valid
+- **THEN** the provider returns confirmed local non-submission before resolving an access token
+- **AND** no Meta HTTP request is made
+- **AND** no configuration or secret-resolution result can override this Preview denial

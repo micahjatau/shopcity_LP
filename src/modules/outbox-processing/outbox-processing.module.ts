@@ -14,6 +14,7 @@ import { OutboxProcessingService } from './outbox-processing.service';
 import { PrismaWhatsAppTenantConfigurationResolver } from '../../jobs/whatsapp.configuration';
 import {
   createWhatsAppProvider,
+  isWhatsAppPreviewDeployment,
   WHATSAPP_PROVIDER,
 } from '../../jobs/whatsapp.provider.factory';
 import type { WhatsAppProvider } from '../../jobs/whatsapp.provider';
@@ -84,6 +85,10 @@ import { WhatsAppPolicyModule } from '../notifications/whatsapp-policy.module';
         return createWhatsAppProvider(
           {
             enabled: config.get<boolean>('WHATSAPP_ENABLED', false) === true,
+            previewDeployment: isWhatsAppPreviewDeployment(
+              config.get<string>('VERCEL_ENV'),
+              config.get<string>('SHOPCITY_DEPLOYMENT_ENV'),
+            ),
             timeoutMs: config.get<number>(
               'WHATSAPP_PROVIDER_TIMEOUT_MS',
               10_000,
