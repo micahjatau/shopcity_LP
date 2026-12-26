@@ -24,7 +24,7 @@ export type WhatsAppSecretResolutionRequest = Readonly<{
 type AllowlistEntry = WhatsAppSecretResolutionRequest &
   Readonly<{ envName: string }>;
 
-type Environment = Readonly<Record<string, string | undefined>>;
+type Environment = Readonly<Record<string, unknown>>;
 
 /**
  * Resolves only exact, tenant/integration/purpose-bound references configured
@@ -42,7 +42,7 @@ export class VercelPreviewWhatsAppSecretResolver {
     );
   }
 
-  async resolveSecret(
+  resolveSecret(
     request: WhatsAppSecretResolutionRequest,
   ): Promise<string | null> {
     try {
@@ -52,7 +52,7 @@ export class VercelPreviewWhatsAppSecretResolver {
           'preview' ||
         !isValidRequest(request)
       ) {
-        return null;
+        return Promise.resolve(null);
       }
 
       const entry = this.entries.get(request.reference);
@@ -62,13 +62,13 @@ export class VercelPreviewWhatsAppSecretResolver {
         entry.integrationId !== request.integrationId ||
         entry.purpose !== request.purpose
       ) {
-        return null;
+        return Promise.resolve(null);
       }
 
       const value = readEnvironmentValue(this.environment, entry.envName);
-      return isValidSecretValue(value) ? value : null;
+      return Promise.resolve(isValidSecretValue(value) ? value : null);
     } catch {
-      return null;
+      return Promise.resolve(null);
     }
   }
 }
@@ -115,7 +115,7 @@ function parseAllowlist(
         reference: entry.reference,
         tenantId: entry.tenantId,
         integrationId: entry.integrationId,
-        purpose: entry.purpose as WhatsAppSecretPurpose,
+        purpose: entry.purpose,
         envName: entry.envName,
       };
       entries.set(normalized.reference, normalized);
@@ -140,12 +140,7 @@ function hasExactKeys(value: Record<string, unknown>): boolean {
   );
 }
 
-function isValidEntry(
-  value: Record<string, unknown>,
-): value is Record<
-  'reference' | 'tenantId' | 'integrationId' | 'purpose' | 'envName',
-  string
-> {
+function isValidEntry(value: Record<string, unknown>): value is AllowlistEntry {
   return (
     typeof value.reference === 'string' &&
     SECRET_REFERENCE_PATTERN.test(value.reference) &&
@@ -197,7 +192,8 @@ function readEnvironmentValue(
   name: string,
 ): string | undefined {
   try {
-    return environment[name];
+    const value = environment[name];
+    return typeof value === 'string' ? value : undefined;
   } catch {
     return undefined;
   }

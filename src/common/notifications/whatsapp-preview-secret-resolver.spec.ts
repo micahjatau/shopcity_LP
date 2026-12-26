@@ -2,7 +2,6 @@ import {
   VercelPreviewWhatsAppSecretResolver,
   WHATSAPP_SECRET_REFERENCE_ALLOWLIST_ENV,
   type WhatsAppSecretResolutionRequest,
-  type WhatsAppSecretPurpose,
 } from './whatsapp-preview-secret-resolver';
 
 const tenantId = 'tenant-1';
@@ -50,7 +49,7 @@ function request(
     reference: binding.reference,
     tenantId: binding.tenantId,
     integrationId: binding.integrationId,
-    purpose: binding.purpose as WhatsAppSecretPurpose,
+    purpose: binding.purpose,
     ...overrides,
   };
 }
