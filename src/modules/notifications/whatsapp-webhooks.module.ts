@@ -4,10 +4,10 @@ import { PrismaModule } from '../../database/prisma.module';
 import { RedisModule } from '../../common/redis/redis.module';
 import {
   parseWhatsAppWebhookLimits,
-  UnavailableWhatsAppWebhookSecretResolver,
   WHATSAPP_WEBHOOK_LIMITS,
   WHATSAPP_WEBHOOK_SECRET_RESOLVER,
 } from './whatsapp-webhook.service';
+import { VercelPreviewWhatsAppSecretResolver } from '../../common/notifications/whatsapp-preview-secret-resolver';
 import {
   WhatsAppWebhookIngressGate,
   WhatsAppWebhookRoutes,
@@ -32,7 +32,7 @@ import { WhatsAppCapacityAlertsModule } from './whatsapp-capacity-alerts';
     WhatsAppWebhookRoutes,
     {
       provide: WHATSAPP_WEBHOOK_SECRET_RESOLVER,
-      useClass: UnavailableWhatsAppWebhookSecretResolver,
+      useFactory: () => new VercelPreviewWhatsAppSecretResolver(),
     },
     {
       provide: WHATSAPP_WEBHOOK_LIMITS,

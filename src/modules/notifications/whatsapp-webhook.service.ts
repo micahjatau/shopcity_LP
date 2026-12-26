@@ -10,6 +10,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { WhatsAppOperationsSignals } from './whatsapp-operations.signals';
 import { WhatsAppPolicyService } from './whatsapp-policy.service';
 import { WhatsAppCapacityAlertCoordinator } from './whatsapp-capacity-alerts';
+import type { WhatsAppSecretResolutionRequest } from '../../common/notifications/whatsapp-preview-secret-resolver';
 
 export const WHATSAPP_WEBHOOK_SECRET_RESOLVER = Symbol(
   'WHATSAPP_WEBHOOK_SECRET_RESOLVER',
@@ -19,18 +20,24 @@ export const WHATSAPP_WEBHOOK_LIMITS = Symbol('WHATSAPP_WEBHOOK_LIMITS');
 export const WHATSAPP_WEBHOOK_BODY_LIMIT_BYTES = 3_000_000;
 export const WHATSAPP_WEBHOOK_MAX_UPDATES = 1_000;
 
-export type WhatsAppWebhookSecretPurpose = 'APP_SECRET' | 'VERIFICATION_TOKEN';
+export type WhatsAppWebhookSecretPurpose = Extract<
+  WhatsAppSecretResolutionRequest['purpose'],
+  'APP_SECRET' | 'VERIFICATION_TOKEN'
+>;
+
+export type WhatsAppWebhookSecretRequest = Omit<
+  WhatsAppSecretResolutionRequest,
+  'purpose'
+> &
+  Readonly<{ purpose: WhatsAppWebhookSecretPurpose }>;
 
 export interface WhatsAppWebhookSecretResolver {
-  resolveSecret(
-    reference: string,
-    purpose: WhatsAppWebhookSecretPurpose,
-  ): Promise<string | null>;
+  resolveSecret(request: WhatsAppWebhookSecretRequest): Promise<string | null>;
 }
 
 @Injectable()
 export class UnavailableWhatsAppWebhookSecretResolver implements WhatsAppWebhookSecretResolver {
-  resolveSecret(): Promise<null> {
+  resolveSecret(_request: WhatsAppWebhookSecretRequest): Promise<null> {
     return Promise.resolve(null);
   }
 }
@@ -124,9 +131,11 @@ export class WhatsAppWebhookService {
       throw new WhatsAppWebhookRequestError(503);
     }
     const expectedToken = await this.resolveSecret(
+      integration,
       reference,
       'VERIFICATION_TOKEN',
     );
+    if (expectedToken === null) throw new WhatsAppWebhookRequestError(503);
     if (!constantTimeStringEqual(expectedToken, submittedToken)) {
       throw new WhatsAppWebhookRequestError(403);
     }
@@ -143,7 +152,11 @@ export class WhatsAppWebhookService {
     if (!isSecretReference(reference)) {
       throw new WhatsAppWebhookRequestError(503);
     }
-    const appSecret = await this.resolveSecret(reference, 'APP_SECRET');
+    const appSecret = await this.resolveSecret(
+      integration,
+      reference,
+      'APP_SECRET',
+    );
     if (!appSecret) throw new WhatsAppWebhookRequestError(503);
 
     if (
@@ -539,11 +552,17 @@ export class WhatsAppWebhookService {
   }
 
   private async resolveSecret(
+    integration: WhatsAppWebhookIntegration,
     reference: string,
     purpose: WhatsAppWebhookSecretPurpose,
   ): Promise<string | null> {
     try {
-      const value = await this.secrets.resolveSecret(reference, purpose);
+      const value = await this.secrets.resolveSecret({
+        reference,
+        tenantId: integration.tenantId,
+        integrationId: integration.id,
+        purpose,
+      });
       return typeof value === 'string' && value.length > 0 ? value : null;
     } catch {
       return null;

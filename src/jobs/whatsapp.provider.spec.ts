@@ -79,6 +79,7 @@ function makeFetcher(result: Response | Error) {
 function makeDependencies(options?: {
   configuration?: ReturnType<typeof configuration> | null;
   fetcher?: typeof globalThis.fetch;
+  accessToken?: string | null;
 }) {
   const resolvedConfiguration =
     options && Object.prototype.hasOwnProperty.call(options, 'configuration')
@@ -89,7 +90,11 @@ function makeDependencies(options?: {
     .mockResolvedValue(resolvedConfiguration);
   const resolveAccessToken = jest
     .fn()
-    .mockResolvedValue('test-token-not-a-real-secret');
+    .mockResolvedValue(
+      options && Object.prototype.hasOwnProperty.call(options, 'accessToken')
+        ? options.accessToken
+        : 'test-token-not-a-real-secret',
+    );
   const tenantConfigurationResolver = {
     resolve: resolveTenantConfiguration,
   } as unknown as WhatsAppTenantConfigurationResolver;
@@ -217,9 +222,11 @@ describe('WhatsApp Cloud API provider', () => {
       integrationId,
       notificationType: 'earn-confirmed',
     });
-    expect(resolveAccessToken).toHaveBeenCalledWith(
-      'test-secret-ref/whatsapp/access-token',
-    );
+    expect(resolveAccessToken).toHaveBeenCalledWith({
+      secretReference: 'test-secret-ref/whatsapp/access-token',
+      tenantId,
+      integrationId,
+    });
 
     const [url, init] = (fetcher as jest.Mock).mock.calls[0] as [
       string,
@@ -349,6 +356,35 @@ describe('WhatsApp Cloud API provider', () => {
       });
       expect(fetcher).not.toHaveBeenCalled();
     }
+  });
+
+  it('fails closed when the tenant-scoped Preview resolver returns no token', async () => {
+    const fetcher = makeFetcher(
+      response(200, { messages: [{ id: 'wamid.HBgLMOCKTEST' }] }),
+    );
+    const { dependencies, resolveAccessToken } = makeDependencies({
+      accessToken: null,
+      fetcher,
+    });
+
+    const outcome = await createWhatsAppProvider(
+      enabledRuntime(),
+      dependencies,
+    ).sendTemplate(templateInput);
+
+    expect(outcome).toMatchObject({
+      kind: 'confirmed-non-submission',
+      safeFailureCategory: 'whatsapp.credential_unavailable',
+    });
+    expect(resolveAccessToken).toHaveBeenCalledWith({
+      secretReference: 'test-secret-ref/whatsapp/access-token',
+      tenantId,
+      integrationId,
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(JSON.stringify(outcome)).not.toContain(
+      'test-token-not-a-real-secret',
+    );
   });
 
   it('classifies explicit Graph API rejections without returning raw provider details', async () => {

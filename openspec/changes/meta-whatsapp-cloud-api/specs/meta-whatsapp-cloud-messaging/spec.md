@@ -1077,3 +1077,33 @@ The P8 local tabletop MUST exercise required incidents synthetically, capture au
 
 - **WHEN** recovery requires an unapproved real operator/policy value
 - **THEN** the exercise stops at the local fail-closed boundary and records the blocker without inventing approval or performing an operational action
+
+### Requirement: WA-25 Resolve WhatsApp secrets only from scoped Preview allowlists
+
+The runtime MUST resolve WhatsApp tokens and webhook secrets only from a server-side Vercel Preview allowlist. Each reference MUST match one tenant, integration, and purpose. Environment names MUST follow the fixed WhatsApp secret-name policy; database data MUST NOT select arbitrary names.
+
+#### Scenario: Exact scope resolves the intended secret
+
+- **WHEN** both Preview markers are exact and one valid entry matches the database integration's tenant, integration, reference, and purpose
+- **THEN** the secret is returned only to the server-side provider or webhook verifier
+- **AND** token, App Secret, and verification token remain distinct entries
+
+#### Scenario: Scope substitution is attempted
+
+- **WHEN** a reference is unknown, duplicated, cross-tenant, cross-integration, or requested for another purpose
+- **THEN** resolution returns no secret and does not try another environment variable
+
+### Requirement: WA-26 Fail closed on Preview secret configuration
+
+Missing, malformed, ambiguous, or invalid secret configuration MUST resolve to no secret. Secret values, references, and raw errors MUST NOT appear in logs or client responses. Resolver success MUST NOT enable outbound dispatch.
+
+#### Scenario: Required setting or bound value is invalid
+
+- **WHEN** an allowlist, environment name, or bound value is absent or invalid, or the runtime is not exact Preview
+- **THEN** resolution returns no secret without blocking unrelated API startup or exposing secret material
+
+#### Scenario: Outbound dispatch remains disabled
+
+- **WHEN** `WHATSAPP_ENABLED` is unset or false
+- **THEN** no access token is resolved and no provider request is made
+- **AND** secret resolution does not authorize an external webhook callback

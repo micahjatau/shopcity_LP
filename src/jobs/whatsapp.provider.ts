@@ -59,7 +59,13 @@ export interface WhatsAppProvider {
 }
 
 export interface WhatsAppAccessTokenResolver {
-  resolveAccessToken(secretReference: string): Promise<string | null>;
+  resolveAccessToken(
+    request: Readonly<{
+      secretReference: string;
+      tenantId: string;
+      integrationId: string;
+    }>,
+  ): Promise<string | null>;
 }
 
 export type WhatsAppProviderRuntimeConfiguration = Readonly<{
@@ -194,9 +200,11 @@ export class WhatsAppCloudApiProvider implements WhatsAppProvider {
     let accessToken: string | null;
     try {
       accessToken =
-        await this.dependencies.accessTokenResolver.resolveAccessToken(
+        await this.dependencies.accessTokenResolver.resolveAccessToken({
           secretReference,
-        );
+          tenantId: configuration.integration.tenantId,
+          integrationId: configuration.integration.id,
+        });
     } catch {
       return confirmedNonSubmission('whatsapp.credential_resolution_failed');
     }

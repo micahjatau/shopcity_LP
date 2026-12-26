@@ -17,6 +17,7 @@ import {
   WHATSAPP_PROVIDER,
 } from '../../jobs/whatsapp.provider.factory';
 import type { WhatsAppProvider } from '../../jobs/whatsapp.provider';
+import { VercelPreviewWhatsAppSecretResolver } from '../../common/notifications/whatsapp-preview-secret-resolver';
 import { WhatsAppOutboxDispatchService } from './whatsapp-outbox-dispatch.service';
 import { WhatsAppOperationsSignalsModule } from '../notifications/whatsapp-operations.signals';
 import {
@@ -78,8 +79,9 @@ import { WhatsAppPolicyModule } from '../notifications/whatsapp-policy.module';
       useFactory: (
         prisma: PrismaService,
         config: ConfigService,
-      ): WhatsAppProvider =>
-        createWhatsAppProvider(
+      ): WhatsAppProvider => {
+        const secretResolver = new VercelPreviewWhatsAppSecretResolver();
+        return createWhatsAppProvider(
           {
             enabled: config.get<boolean>('WHATSAPP_ENABLED', false) === true,
             timeoutMs: config.get<number>(
@@ -93,13 +95,18 @@ import { WhatsAppPolicyModule } from '../notifications/whatsapp-policy.module';
           {
             tenantConfigurationResolver:
               new PrismaWhatsAppTenantConfigurationResolver(prisma),
-            // No secret adapter is configured in this milestone. Live provider
-            // authentication remains unavailable and therefore fails closed.
             accessTokenResolver: {
-              resolveAccessToken: () => Promise.resolve(null),
+              resolveAccessToken: (request) =>
+                secretResolver.resolveSecret({
+                  reference: request.secretReference,
+                  tenantId: request.tenantId,
+                  integrationId: request.integrationId,
+                  purpose: 'ACCESS_TOKEN',
+                }),
             },
           },
-        ),
+        );
+      },
       inject: [PrismaService, ConfigService],
     },
     WhatsAppOutboxDispatchService,

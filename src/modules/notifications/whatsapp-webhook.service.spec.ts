@@ -69,16 +69,99 @@ describe('WhatsApp webhook contract', () => {
         'synthetic-verify-token',
       ),
     ).resolves.toBe('synthetic-challenge');
-    expect(resolveSecret).toHaveBeenCalledWith(
-      integration.verificationTokenReference,
-      'VERIFICATION_TOKEN',
-    );
+    expect(resolveSecret).toHaveBeenCalledWith({
+      reference: integration.verificationTokenReference,
+      tenantId: integration.tenantId,
+      integrationId: integration.id,
+      purpose: 'VERIFICATION_TOKEN',
+    });
     await expect(
       service.verifyChallenge(integration, 'subscribe', 'challenge', 'wrong'),
     ).rejects.toMatchObject({ statusCode: 403 });
     await expect(
       service.verifyChallenge(integration, 'unsubscribe', 'challenge', 'wrong'),
     ).rejects.toThrow(WhatsAppWebhookRequestError);
+  });
+
+  it('resolves App Secret with exact tenant scope and authenticates raw request bytes', async () => {
+    const appSecret = 'synthetic-app-secret-value-never-real';
+    const resolveSecret = jest.fn().mockResolvedValue(appSecret);
+    const service = new WhatsAppWebhookService(
+      {} as PrismaService,
+      { resolveSecret },
+      {
+        rateLimit: null,
+        rateWindowMs: null,
+        maxConcurrentRequests: null,
+        concurrencyLeaseMs: null,
+        maxPendingPerIntegration: null,
+        maxRetainedInboxRowsPerIntegration: null,
+        workerBatchSize: null,
+      },
+    );
+    const raw = Buffer.from('{ "object": "whatsapp_business_account" }');
+
+    await expect(
+      service.verifyRawSignature(integration, raw, signed(raw, appSecret)),
+    ).resolves.toBe(true);
+    expect(resolveSecret).toHaveBeenCalledWith({
+      reference: integration.appSecretReference,
+      tenantId: integration.tenantId,
+      integrationId: integration.id,
+      purpose: 'APP_SECRET',
+    });
+    await expect(
+      service.verifyRawSignature(
+        integration,
+        Buffer.from('{"object":"whatsapp_business_account"}'),
+        signed(raw, appSecret),
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it('fails with 503 when a referenced webhook secret is not resolvable', async () => {
+    const resolveSecret = jest.fn().mockResolvedValue(null);
+    const service = new WhatsAppWebhookService(
+      {} as PrismaService,
+      { resolveSecret },
+      {
+        rateLimit: null,
+        rateWindowMs: null,
+        maxConcurrentRequests: null,
+        concurrencyLeaseMs: null,
+        maxPendingPerIntegration: null,
+        maxRetainedInboxRowsPerIntegration: null,
+        workerBatchSize: null,
+      },
+    );
+
+    await expect(
+      service.verifyChallenge(
+        integration,
+        'subscribe',
+        'synthetic-challenge',
+        'synthetic-token',
+      ),
+    ).rejects.toMatchObject({ statusCode: 503 });
+    await expect(
+      service.verifyRawSignature(
+        integration,
+        Buffer.from('{}'),
+        `sha256=${'a'.repeat(64)}`,
+      ),
+    ).rejects.toMatchObject({ statusCode: 503 });
+    expect(resolveSecret).toHaveBeenNthCalledWith(1, {
+      reference: integration.verificationTokenReference,
+      tenantId: integration.tenantId,
+      integrationId: integration.id,
+      purpose: 'VERIFICATION_TOKEN',
+    });
+    expect(resolveSecret).toHaveBeenNthCalledWith(2, {
+      reference: integration.appSecretReference,
+      tenantId: integration.tenantId,
+      integrationId: integration.id,
+      purpose: 'APP_SECRET',
+    });
   });
 
   it('authenticates the exact raw bytes, not a parsed and re-serialized body', () => {

@@ -33,12 +33,7 @@ let prisma: PrismaService;
 let previousDatabaseUrl: string | undefined;
 
 const syntheticSecrets: WhatsAppWebhookSecretResolver = {
-  resolveSecret: (_reference, purpose) =>
-    Promise.resolve(
-      purpose === 'APP_SECRET'
-        ? 'synthetic-app-secret'
-        : 'synthetic-verify-token',
-    ),
+  resolveSecret: () => Promise.resolve(null),
 };
 
 describeP7(
