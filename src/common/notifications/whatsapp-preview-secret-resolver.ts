@@ -101,7 +101,7 @@ function parseAllowlist(
     const scopedPurposes = new Set<string>();
     for (const candidate of parsed) {
       if (!isRecord(candidate) || !hasExactKeys(candidate)) return empty;
-      const entry = candidate as Record<string, unknown>;
+      const entry = candidate;
       if (!isValidEntry(entry)) return empty;
       const scopedPurpose = `${entry.tenantId}\u0000${entry.integrationId}\u0000${entry.purpose}`;
       if (

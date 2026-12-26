@@ -187,7 +187,7 @@ describe('VercelPreviewWhatsAppSecretResolver', () => {
     const environment = new Proxy(validEnvironment(), {
       get(target, property) {
         if (property === bindings[0].envName) throw new Error('redacted');
-        return Reflect.get(target, property);
+        return typeof property === 'string' ? target[property] : undefined;
       },
     });
     const resolver = new VercelPreviewWhatsAppSecretResolver(environment);
