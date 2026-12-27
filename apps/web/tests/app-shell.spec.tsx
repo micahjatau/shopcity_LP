@@ -326,7 +326,7 @@ describe('AppShell', () => {
       within(drawer).getByRole('link', { name: 'Overview' }),
     ).toBeInTheDocument();
     expect(
-      within(drawer).getByRole('link', { name: /help & training/i }),
+      within(drawer).getByRole('link', { name: /help centre/i }),
     ).toBeInTheDocument();
     expect(
       within(drawer).getByRole('button', { name: 'Logout' }),

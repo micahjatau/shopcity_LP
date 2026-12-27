@@ -146,13 +146,17 @@ function AppShellContent({ children }: Readonly<{ children: ReactNode }>) {
     }));
   }, [role, sections, status, syncQueueCount, syncQueueError]);
   const primaryRoute = getShellPrimaryRoute(role, status);
+  const isHelp = pathname === '/help' || pathname?.startsWith('/help/');
   const isAuthorizedRoute =
     status === 'ready' &&
     role !== 'SYSTEM' &&
-    sections.some((section) =>
-      section.items.some((item) => matchShellRoute(pathname, item)),
-    );
+    role !== null &&
+    (isHelp ||
+      sections.some((section) =>
+        section.items.some((item) => matchShellRoute(pathname, item)),
+      ));
   const navigationTrail = getShellNavigationTrail(pathname, sections);
+  if (isHelp) navigationTrail.labels = ['Help Centre'];
   const workspaceLabel = getShellWorkspaceLabel(role, status);
   const routeTrailLabel =
     navigationTrail.labels.length > 0
@@ -425,10 +429,14 @@ function AppShellContent({ children }: Readonly<{ children: ReactNode }>) {
               onNavigate={closeMobileNavigation}
             />
             <div className="shell-mobile-drawer-footer">
-              <a href="/help" className="shell-mobile-drawer-action">
+              <Link
+                href="/help"
+                className="shell-mobile-drawer-action"
+                onClick={closeMobileNavigation}
+              >
                 <span aria-hidden="true">?</span>
-                Help &amp; Training
-              </a>
+                Help Centre
+              </Link>
               <button
                 type="button"
                 className="shell-mobile-drawer-action"

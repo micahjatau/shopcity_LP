@@ -91,10 +91,10 @@ export function AppSidebar({
       </nav>
 
       <div className="shell-sidebar-footer">
-        <a href="/help" className="shell-sidebar-footer-link">
+        <Link href="/help" className="shell-sidebar-footer-link">
           <CircleHelp aria-hidden="true" size={16} strokeWidth={1.8} />
-          <span>Help &amp; Training</span>
-        </a>
+          <span>Help Centre</span>
+        </Link>
         <button
           type="button"
           className="shell-sidebar-footer-link"

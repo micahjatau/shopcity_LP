@@ -27,6 +27,10 @@ The operator explicitly authorized a narrow local correctness exception on 2026-
 
 The pre-amendment integration evidence covers all 332 unique cases (47 suite files; the two backup-dependent cases were separately run with task-owned synthetic fixtures). The historical 20/30-minute aggregate timeouts were not reproduced; their exact cause remains unconfirmed. Preserve this evidence separately; it does not cover the new concurrency/restart tests. The local commit remains blocked on affected-test verification, independent QA/Reviewer approval and the final sanitized-candidate audit. No remote commit, push, merge, or deployment is authorized by this tracker.
 
+## ShopCity Help Centre — 2026-12-26
+
+The active index is for `workflow-states-implementation`; it does not contain the target optimization branch. Upstream impact on the indexed source branch was LOW/exact for `AppShellContent` (2 symbols, 1 direct caller; `ShellLayout` process) and LOW/exact for `AppSidebar` (2 symbols, 1 direct caller; 2 shell flows). Target-worktree `detect_changes({scope: 'all'})` mapped the expected four existing-file changes and two symbols, but classified the result HIGH with six affected `ShellLayout` flows. This is a shared-shell review signal and is not dismissed as unrelated dirty-worktree noise. Source review confirms the code change is limited to the Help route allowance/breadcrumb and navigation link; server-side Help session/role checks remain independent. The optimization-branch web typecheck, targeted lint, production build, and 35 tests across shell, navigation, session bootstrap, and Help guides passed. Target branch-qualified impacts remain unavailable until its index is built.
+
 ## Authorized Preview secret resolver extension — 2026-12-26
 
 Targeted upstream impact was run against the related integration-worktree index because the sanitized candidate has no registered GitNexus index. Do not treat this as an exact-candidate certificate.
