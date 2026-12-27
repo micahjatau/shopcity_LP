@@ -11,9 +11,11 @@ Staff need a single place to find accurate instructions for workflows already av
 - Add `/help` and `/help/:role/:slug` pages inside the authenticated shell.
 - Include role-scoped searchable guides and related links, with responsive desktop/mobile presentation.
 - Rename shell links and page context to “Help Centre”.
-- Verify documented navigation and claims against existing routes, labels, and available workflow behavior.
-- Add regression coverage for role filtering, direct URL access, and search.
+- Adopt the approved structured article design as the standard for all 30 existing Cashier, Supervisor, and Administrator guides.
+- Preserve every guide category, slug, title, URL, permission boundary, and search/navigation behavior.
+- Audit each guide against the current UI and relevant workflow/API behavior; explain consequences and restricted actions without inventing features.
+- Add regression coverage for every guide/role access combination, search, structured rendering, and responsive layouts.
 
 ## Out of scope
 
-Training Academy, troubleshooting section, chatbot, new backend endpoints, persistence, external services, and production deployment.
+Training Academy, troubleshooting section, chatbot, new backend endpoints, persistence, external services, instructional screenshots or placeholders, environment/authentication changes, and production deployment.

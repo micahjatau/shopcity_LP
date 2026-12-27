@@ -11,6 +11,7 @@ import {
   Headset,
 } from 'lucide-react';
 import { categories, searchGuides, type Guide, type Category } from './guides';
+import GuideArticleRenderer from './article-renderer';
 import './help.css';
 const labels = {
   cashier: 'Cashier',
@@ -42,18 +43,23 @@ export default function Help({
           guide.category === article.category && guide.slug !== article.slug,
       )
     : searchGuides(items, query, filter);
+  const showRoleSubtitle =
+    new Set(results.map((guide) => guide.category)).size > 1;
   return (
-    <section className="sc-help">
+    <section
+      className={`sc-help${article?.content ? ' sc-help--structured-article' : ''}`}
+    >
       {article ? (
         <>
           <Link href="/help">← All guides</Link>
-          <h1>{article.title}</h1>
-          <ol>
-            {article.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-          <h2>Related guides</h2>
+          <GuideArticleRenderer
+            guide={article}
+            visibleGuides={items}
+            relatedGuides={results}
+          />
+          {!article.content ? (
+            <h2 className="sc-help-related-heading">Related guides</h2>
+          ) : null}
         </>
       ) : (
         <>
@@ -111,20 +117,23 @@ export default function Help({
           )}
         </>
       )}
-      {results.map((g) => (
-        <Link
-          className="sc-help-row"
-          key={g.category + g.slug}
-          href={'/help/' + g.category + '/' + g.slug}
-        >
-          <FileText size={19} />
-          <span>
-            {g.title}
-            <small>{labels[g.category]} guide</small>
-          </span>
-          <ChevronRight size={17} />
-        </Link>
-      ))}
+      {(!article || !article.content) &&
+        results.map((g) => (
+          <Link
+            className="sc-help-row"
+            key={g.category + g.slug}
+            href={'/help/' + g.category + '/' + g.slug}
+          >
+            <FileText size={19} />
+            <span>
+              {g.title}
+              {showRoleSubtitle ? (
+                <small>{labels[g.category]} guide</small>
+              ) : null}
+            </span>
+            <ChevronRight size={17} />
+          </Link>
+        ))}
       <footer>
         <Headset size={21} />
         Need more help? Contact your ShopCity administrator.

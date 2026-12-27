@@ -10,3 +10,18 @@
 - [x] Complete the web production build; `/help/[[...path]]` is dynamically rendered. One pre-existing `supervisor-flagged-activity.tsx` hook-dependency warning remains.
 - [x] Record manual UI acceptance of the GitHub-triggered Vercel Preview; retain the limitation that authenticated remote role-gate checks were not run because the deployment is SSO-protected.
 - [x] Record route-to-guide coverage and the source-level behavior audit in `docs/development/help-centre-workflow-audit.md`.
+- [x] Verify all seven existing Cashier guides against current application source and preserve every URL/title.
+- [x] Refine the structured article schema to support ordered, optional workflow blocks and sections while retaining legacy rendering for non-Cashier guides.
+- [x] Apply final content and visual refinements to Capture a purchase and migrate the remaining six Cashier guides without editing Supervisor or Administrator guide data.
+- [x] Verify structured search, role filtering, related links, and responsive article rendering; run relevant web checks and capture desktop/mobile screenshots for review.
+
+## Adopt the structured guide design across all roles
+
+- [x] Audit all 30 guides against the actual UI routes/components, role permissions, validation, approval flow, outcomes, and consequential actions; mark claims as unverified when source evidence is unavailable.
+- [x] Migrate the 9 Supervisor and 14 Administrator guides to structured content without changing any of the 30 guide categories, slugs, titles, permissions, or URLs.
+- [x] Preserve the approved seven Cashier guides and refine any source-evidence gaps found in their outcome or consequence claims.
+- [x] Add exhaustive guide/role direct-URL tests, search coverage for structured blocks, and regression coverage for role-scoped related navigation.
+- [x] Update the workflow audit with per-guide evidence, validation results, and remaining external/API verification limits.
+- [x] Run the relevant web tests, typecheck, lint, formatting, production build, and desktop/mobile browser checks.
+- [ ] Verify the existing Preview deployment state and document any SSO limits; do not alter environment, authentication, or deployment settings.
+- [ ] Inspect and commit only verified Help Centre/OpenSpec changes on the existing optimization branch, then push without merging to master or deploying production.
