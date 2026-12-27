@@ -870,7 +870,7 @@ test.describe('workflow route coverage', () => {
         .getByRole('link'),
     ).toHaveCount(6);
     await expect(
-      drawer.getByRole('link', { name: /help & training/i }),
+      drawer.getByRole('link', { name: /help centre/i }),
     ).toBeVisible();
     await expect(drawer.getByRole('button', { name: 'Logout' })).toBeVisible();
     await expect(
@@ -5502,7 +5502,7 @@ test.describe('workflow route coverage', () => {
     }
   });
 
-  test('keeps Supervisor Help & Training visually contained and accessible at tablet width', async ({
+  test('keeps Supervisor Help Centre visually contained and accessible at tablet width', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 768, height: 900 });
@@ -5511,7 +5511,7 @@ test.describe('workflow route coverage', () => {
     await expect(page.locator('.shell-loading-screen')).toBeHidden();
     await expect(page.locator('.sc-page')).toBeVisible();
 
-    const helpLink = page.getByRole('link', { name: 'Help & Training' });
+    const helpLink = page.getByRole('link', { name: 'Help Centre' });
     await expect(helpLink).toBeVisible();
     const supervisorTreatment = await helpLink.evaluate((link) => {
       const label = link.querySelector('span');
@@ -5533,11 +5533,11 @@ test.describe('workflow route coverage', () => {
       };
     });
     expect(supervisorTreatment).toEqual({
-      text: 'Help & Training',
+      text: 'Help Centre',
       labelVisible: true,
       linkContained: true,
     });
-    await expect(helpLink).toHaveAccessibleName('Help & Training');
+    await expect(helpLink).toHaveAccessibleName('Help Centre');
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(768);
@@ -5548,9 +5548,9 @@ test.describe('workflow route coverage', () => {
     ]) {
       await mockShell(page, route.role);
       await page.goto(`${baseUrl}${route.path}`);
-      const helpLink = page.getByRole('link', { name: 'Help & Training' });
+      const helpLink = page.getByRole('link', { name: 'Help Centre' });
       await expect(helpLink).toBeVisible();
-      await expect(helpLink).toHaveAccessibleName('Help & Training');
+      await expect(helpLink).toHaveAccessibleName('Help Centre');
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(768);
