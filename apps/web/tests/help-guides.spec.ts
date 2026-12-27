@@ -78,6 +78,64 @@ describe('Help Centre guide access and search', () => {
   });
 });
 
+describe('Cashier Help Centre workflow content', () => {
+  const cashierArticles = Object.fromEntries(
+    guides
+      .filter((guide) => guide.category === 'cashier')
+      .map((guide) => [guide.slug, guide]),
+  );
+
+  it('retains the seven existing cashier article URLs and titles', () => {
+    expect(
+      Object.fromEntries(
+        Object.entries(cashierArticles).map(([slug, guide]) => [
+          slug,
+          guide.title,
+        ]),
+      ),
+    ).toEqual({
+      overview: 'Use the cashier overview',
+      'find-customer': 'Find a customer',
+      'registration-access': 'Customer registration access',
+      'capture-purchase': 'Capture a purchase',
+      'redeem-credit': 'Redeem loyalty credit',
+      transactions: 'Check a recent transaction',
+      'sync-queue': 'Review offline purchases',
+    });
+    expect(
+      Object.values(cashierArticles).every((guide) => guide.steps.length >= 3),
+    ).toBe(true);
+  });
+
+  it('documents the implemented cashier controls, validations, and outcomes', () => {
+    const text = (slug: string) => cashierArticles[slug].steps.join(' ');
+
+    expect(text('overview')).toContain('Receipts loaded');
+    expect(text('overview')).toContain('View today’s transactions');
+    expect(text('find-customer')).toContain('at least two characters');
+    expect(text('find-customer')).toContain('View profile');
+    expect(text('registration-access')).toContain('unavailable');
+
+    expect(text('capture-purchase')).toContain('Receipt date & time');
+    expect(text('capture-purchase')).toContain('Confirm & Add Credit');
+    expect(text('capture-purchase')).toContain('saved locally for sync');
+    expect(text('capture-purchase')).toContain('already used this week');
+
+    expect(text('redeem-credit')).toContain('Basket subtotal (₦)');
+    expect(text('redeem-credit')).toContain('Customer can redeem up to');
+    expect(text('redeem-credit')).toContain('Confirm redemption');
+    expect(text('redeem-credit')).toContain('Awaiting approval');
+
+    expect(text('transactions')).toContain('today’s cashier activity');
+    expect(text('transactions')).toContain('Minimum purchase amount in naira');
+    expect(text('sync-queue')).toContain('Sync eligible records');
+    expect(text('sync-queue')).toContain('Retry now');
+    expect(text('sync-queue')).toContain(
+      'Do not capture or redeem the same POS receipt again',
+    );
+  });
+});
+
 describe('Help Centre page session and route authorization', () => {
   beforeEach(() => {
     mockedHeaders.mockReset();
