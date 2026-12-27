@@ -12,15 +12,18 @@ describe('Help Centre guide access and search', () => {
     );
     expect(guides.length).toBeGreaterThan(11);
     expect(guides.every((guide) => guide.steps.length >= 3)).toBe(true);
-    expect(new Set(guides.map((guide) => `${guide.category}/${guide.slug}`)).size)
-      .toBe(guides.length);
+    expect(
+      new Set(guides.map((guide) => `${guide.category}/${guide.slug}`)).size,
+    ).toBe(guides.length);
   });
 
   it('limits each role to the authorized guide set', () => {
-    expect(guidesVisibleTo('CASHIER').every((guide) => guide.category === 'cashier'))
-      .toBe(true);
-    expect(guidesVisibleTo('SUPERVISOR').some((guide) => guide.category === 'admin'))
-      .toBe(false);
+    expect(
+      guidesVisibleTo('CASHIER').every((guide) => guide.category === 'cashier'),
+    ).toBe(true);
+    expect(
+      guidesVisibleTo('SUPERVISOR').some((guide) => guide.category === 'admin'),
+    ).toBe(false);
     expect(guidesVisibleTo('ADMIN')).toHaveLength(guides.length);
   });
 

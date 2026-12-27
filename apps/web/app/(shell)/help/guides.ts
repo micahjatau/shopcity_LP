@@ -12,7 +12,8 @@ export const guides: Guide[] = [
     category: 'cashier',
     slug: 'overview',
     title: 'Use the cashier overview',
-    keywords: 'dashboard recent transactions today activity totals find customer',
+    keywords:
+      'dashboard recent transactions today activity totals find customer',
     steps: [
       'Open the cashier overview to see today’s receipt, purchase, and redemption activity.',
       'Use the Recent Transactions search to narrow the loaded activity by customer name or receipt number.',
@@ -102,7 +103,8 @@ export const guides: Guide[] = [
     category: 'supervisor',
     slug: 'cards',
     title: 'Review an issued loyalty card',
-    keywords: 'cards issued search serial owner status block reactivate replace',
+    keywords:
+      'cards issued search serial owner status block reactivate replace',
     steps: [
       'Open Cards and use Search cards or owners to find the issued card. Narrow the list with the status or issue-date filters when needed.',
       'Choose View card to open the linked customer profile and review the card details and current status.',
@@ -206,7 +208,7 @@ export const guides: Guide[] = [
     steps: [
       'Open Operations, then choose Users to review the staff directory.',
       'Search for the staff account and check the assigned branch, account status, and role against the approved staff list.',
-      'To create or update an account, use the displayed user workflow and confirm the saved details match the approved access request.'
+      'To create or update an account, use the displayed user workflow and confirm the saved details match the approved access request.',
     ],
   },
   {
@@ -217,7 +219,7 @@ export const guides: Guide[] = [
     steps: [
       'Open Devices and select the registered device for the intended branch.',
       'On the authorized target POS browser, choose Pair this target POS browser and confirm the target-browser checkbox in the dialog.',
-      'Choose Start pairing on this browser and verify the success message and updated binding status. Re-pairing invalidates existing device sessions.'
+      'Choose Start pairing on this browser and verify the success message and updated binding status. Re-pairing invalidates existing device sessions.',
     ],
   },
   {
@@ -291,7 +293,8 @@ export const guides: Guide[] = [
     category: 'admin',
     slug: 'approvals',
     title: 'Review approvals',
-    keywords: 'approval centre pending purchase redemption decision needs review',
+    keywords:
+      'approval centre pending purchase redemption decision needs review',
     steps: [
       'Open Approval Centre and set Approval status filter to Needs review. Search or page through the results to locate the request.',
       'Choose Review and compare the customer, receipt, amount, and submitted reason with the original transaction evidence.',

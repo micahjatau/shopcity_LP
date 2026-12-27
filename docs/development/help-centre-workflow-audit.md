@@ -4,38 +4,38 @@ Audit scope: all 29 staff route pages under `apps/web/app/(shell)/` and the work
 
 ## Route coverage
 
-| Staff role | Implemented route | Help guide | Implementation inspected |
-| --- | --- | --- | --- |
-| Cashier | `/cashier` | Cashier overview; customer registration access | `cashier/page.tsx`, `cashier-overview-lookup.tsx` |
-| Cashier | `/cashier/lookup` | Find a customer | `cashier/lookup/page.tsx`, `cashier-transaction-route.tsx` |
-| Cashier | `/cashier/customers` | Find a customer | `cashier/customers/page.tsx`, `customer-workspace.tsx` |
-| Cashier | `/cashier/earn` | Capture a purchase | `cashier-transaction-route.tsx`, `earn-transaction-form.tsx` |
-| Cashier | `/cashier/redeem` | Redeem loyalty credit | `cashier-transaction-route.tsx`, `redeem-transaction-form.tsx` |
-| Cashier | `/cashier/transactions` | Check a recent transaction | `cashier/transactions/page.tsx`, `transaction-workspace.tsx` |
-| Cashier | `/cashier/sync` | Review offline purchases | `cashier/sync/page.tsx` |
-| Supervisor | `/supervisor` | Supervisor overview | `supervisor/page.tsx` |
-| Supervisor | `/supervisor/approvals` | Review pending approvals | `approvals-panel.tsx` |
-| Supervisor | `/supervisor/cards` | Review an issued loyalty card; Assign a loyalty card | `supervisor-card-workflows.tsx`, `supervisor-issued-card-directory.tsx`, `supervisor-card-assignment.tsx` |
-| Supervisor | `/supervisor/customers` | Register or review a customer | `supervisor-customer-workflows.tsx`, `customer-registration-flow.tsx` |
-| Supervisor | `/supervisor/devices` | Review branch POS devices | `device-management.tsx` (`supervisor` variant) |
-| Supervisor | `/supervisor/fraud` | Review flagged activity | `supervisor-flagged-activity.tsx` |
-| Supervisor | `/supervisor/reports` | Read a branch report | `supervisor-operational-reports.tsx` |
-| Supervisor | `/supervisor/transactions` | Review branch transactions | `supervisor-transactions-dashboard.tsx`, `transaction-workspace.tsx` |
-| Administrator | `/admin` | Administrator overview | `admin-overview.tsx` |
-| Administrator | `/admin` | Administrator overview | `admin/page.tsx`, `admin-overview.tsx` |
-| Administrator | `/admin/adjustments` | Submit a credit or debit adjustment | `admin/adjustments/page.tsx` |
-| Administrator | `/admin/approvals` | Review approvals | `approvals-panel.tsx` |
-| Administrator | `/admin/audit` | Review audit activity | `admin/audit/page.tsx` |
-| Administrator | `/admin/branches` | Manage branches | `admin-branch-management.tsx` |
-| Administrator | `/admin/cards` | Manage and assign loyalty cards | `supervisor-card-workflows.tsx` (`admin` audience) |
-| Administrator | `/admin/customers` | Manage customer records | `customer-workspace.tsx`, `customer-registration-flow.tsx` |
-| Administrator | `/admin/devices` | Pair a POS device | `device-management.tsx` |
-| Administrator | `/admin/fraud` | Review fraud activity | `fraud-flags-panel.tsx` |
-| Administrator | `/admin/operations` | Use the operations workspace | `admin/operations/page.tsx` |
-| Administrator | `/admin/policies` | Review loyalty policies | `admin/policies/page.tsx` |
-| Administrator | `/admin/reports` | Review reports | `admin/reports/page.tsx`, `supervisor-operational-reports.tsx` |
-| Administrator | `/admin/transactions` | Review all transactions | `admin-transactions-dashboard.tsx`, `transaction-workspace.tsx` |
-| Administrator | `/admin/users` | Review staff access | `admin-staff-management.tsx` |
+| Staff role    | Implemented route          | Help guide                                           | Implementation inspected                                                                                  |
+| ------------- | -------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Cashier       | `/cashier`                 | Cashier overview; customer registration access       | `cashier/page.tsx`, `cashier-overview-lookup.tsx`                                                         |
+| Cashier       | `/cashier/lookup`          | Find a customer                                      | `cashier/lookup/page.tsx`, `cashier-transaction-route.tsx`                                                |
+| Cashier       | `/cashier/customers`       | Find a customer                                      | `cashier/customers/page.tsx`, `customer-workspace.tsx`                                                    |
+| Cashier       | `/cashier/earn`            | Capture a purchase                                   | `cashier-transaction-route.tsx`, `earn-transaction-form.tsx`                                              |
+| Cashier       | `/cashier/redeem`          | Redeem loyalty credit                                | `cashier-transaction-route.tsx`, `redeem-transaction-form.tsx`                                            |
+| Cashier       | `/cashier/transactions`    | Check a recent transaction                           | `cashier/transactions/page.tsx`, `transaction-workspace.tsx`                                              |
+| Cashier       | `/cashier/sync`            | Review offline purchases                             | `cashier/sync/page.tsx`                                                                                   |
+| Supervisor    | `/supervisor`              | Supervisor overview                                  | `supervisor/page.tsx`                                                                                     |
+| Supervisor    | `/supervisor/approvals`    | Review pending approvals                             | `approvals-panel.tsx`                                                                                     |
+| Supervisor    | `/supervisor/cards`        | Review an issued loyalty card; Assign a loyalty card | `supervisor-card-workflows.tsx`, `supervisor-issued-card-directory.tsx`, `supervisor-card-assignment.tsx` |
+| Supervisor    | `/supervisor/customers`    | Register or review a customer                        | `supervisor-customer-workflows.tsx`, `customer-registration-flow.tsx`                                     |
+| Supervisor    | `/supervisor/devices`      | Review branch POS devices                            | `device-management.tsx` (`supervisor` variant)                                                            |
+| Supervisor    | `/supervisor/fraud`        | Review flagged activity                              | `supervisor-flagged-activity.tsx`                                                                         |
+| Supervisor    | `/supervisor/reports`      | Read a branch report                                 | `supervisor-operational-reports.tsx`                                                                      |
+| Supervisor    | `/supervisor/transactions` | Review branch transactions                           | `supervisor-transactions-dashboard.tsx`, `transaction-workspace.tsx`                                      |
+| Administrator | `/admin`                   | Administrator overview                               | `admin-overview.tsx`                                                                                      |
+| Administrator | `/admin`                   | Administrator overview                               | `admin/page.tsx`, `admin-overview.tsx`                                                                    |
+| Administrator | `/admin/adjustments`       | Submit a credit or debit adjustment                  | `admin/adjustments/page.tsx`                                                                              |
+| Administrator | `/admin/approvals`         | Review approvals                                     | `approvals-panel.tsx`                                                                                     |
+| Administrator | `/admin/audit`             | Review audit activity                                | `admin/audit/page.tsx`                                                                                    |
+| Administrator | `/admin/branches`          | Manage branches                                      | `admin-branch-management.tsx`                                                                             |
+| Administrator | `/admin/cards`             | Manage and assign loyalty cards                      | `supervisor-card-workflows.tsx` (`admin` audience)                                                        |
+| Administrator | `/admin/customers`         | Manage customer records                              | `customer-workspace.tsx`, `customer-registration-flow.tsx`                                                |
+| Administrator | `/admin/devices`           | Pair a POS device                                    | `device-management.tsx`                                                                                   |
+| Administrator | `/admin/fraud`             | Review fraud activity                                | `fraud-flags-panel.tsx`                                                                                   |
+| Administrator | `/admin/operations`        | Use the operations workspace                         | `admin/operations/page.tsx`                                                                               |
+| Administrator | `/admin/policies`          | Review loyalty policies                              | `admin/policies/page.tsx`                                                                                 |
+| Administrator | `/admin/reports`           | Review reports                                       | `admin/reports/page.tsx`, `supervisor-operational-reports.tsx`                                            |
+| Administrator | `/admin/transactions`      | Review all transactions                              | `admin-transactions-dashboard.tsx`, `transaction-workspace.tsx`                                           |
+| Administrator | `/admin/users`             | Review staff access                                  | `admin-staff-management.tsx`                                                                              |
 
 ## Permission and behavior checks
 

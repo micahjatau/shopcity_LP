@@ -10,12 +10,7 @@ import {
   ChevronRight,
   Headset,
 } from 'lucide-react';
-import {
-  categories,
-  searchGuides,
-  type Guide,
-  type Category,
-} from './guides';
+import { categories, searchGuides, type Guide, type Category } from './guides';
 import './help.css';
 const labels = {
   cashier: 'Cashier',
