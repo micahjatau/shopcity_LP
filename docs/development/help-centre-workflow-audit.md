@@ -56,9 +56,10 @@ Audit scope: all 29 staff route pages under `apps/web/app/(shell)/` and the work
 
 ## Verification results and limits
 
+- `help-guides.spec.ts` is a Jest-only suite; `playwright.config.ts` explicitly ignores it so Playwright does not collect Jest globals as browser tests.
 - Against the production build, a local mock backend issued synthetic cashier, supervisor, and administrator sessions. Each role loaded its index and an allowed direct article; unauthorized Admin article paths rendered the application's `Page not found` UI without article text, and an anonymous visitor was redirected to login.
 - Search returned role-appropriate receipt results; the policy query produced no cashier/supervisor match and the administrator result. Desktop and 390px mobile layouts were captured for all roles; measured document width matched the 390px viewport, and the browser reported no page errors.
 - Screenshot files: `test-results/help-centre-preview/{cashier,supervisor,admin}-{desktop,mobile}.png`.
-- `apps/web` typecheck, targeted ESLint, and two Jest suites passed (19 tests). The production Next build compiled and generated all static pages; the Help route is dynamically rendered. One pre-existing hook-dependency warning remains in `supervisor-flagged-activity.tsx`.
+- `apps/web` typecheck, targeted ESLint, and four Jest suites passed (35 tests). The production Next build compiled and generated all static pages; the Help route is dynamically rendered. One pre-existing hook-dependency warning remains in `supervisor-flagged-activity.tsx`.
 - Restricted direct paths render the not-found UI; in the browser run, Next's streamed document response status was 200. No restricted article content rendered. The URL/content access check passed, but the transport status is recorded rather than described as an HTTP 404.
-- API-backed business mutations and live external services were not exercised; only the Help Centre shell/article behavior used synthetic data. No Preview or production deployment has been performed.
+- API-backed business mutations and live external services were not exercised; only the Help Centre shell/article behavior used synthetic data. No Preview URL or production deployment exists. On 2026-12-27, GitHub's Vercel checks reported `Account is blocked` for both `shopcity-lp` and `shopcity-api`; Preview deployment and URL-level checks are blocked until Vercel account access is restored.
