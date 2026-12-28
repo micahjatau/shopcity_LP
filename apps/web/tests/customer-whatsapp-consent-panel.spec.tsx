@@ -586,7 +586,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
 
     expect(
       await screen.findByText(
-        'Email preference saved for future support. No email was sent.',
+        'Saved for a future service. Email messages are not sent.',
       ),
     ).toBeVisible();
     expect(
@@ -750,7 +750,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
     expect(screen.getByText('Withdrawn')).toBeVisible();
     expect(
       screen.getByText(
-        'WhatsApp consent withdrawn. The current P3-B check reported no submission requiring reconciliation.',
+        'WhatsApp consent is withdrawn. A new customer request is required before it can be re-enabled.',
       ),
     ).toBeVisible();
 
@@ -761,7 +761,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
     expect(screen.getByText('Withdrawn')).toBeVisible();
     expect(
       screen.getByText(
-        'WhatsApp consent withdrawn. The current P3-B check reported no submission requiring reconciliation.',
+        'WhatsApp consent is withdrawn. A new customer request is required before it can be re-enabled.',
       ),
     ).toBeVisible();
     expect(
