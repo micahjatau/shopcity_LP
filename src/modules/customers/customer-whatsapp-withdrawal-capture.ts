@@ -13,13 +13,13 @@ export interface CustomerWhatsAppWithdrawalEvidenceCaptureRequest {
 /**
  * Server-owned boundary for capturing evidence that the customer requested
  * WhatsApp withdrawal. The client never supplies the evidence reference.
- * Production capture remains unavailable until an approved evidence process is
- * implemented; synthetic implementations belong only in test code. An
- * implementation may report ready only when its captured reference can be
- * verified by the P4-A authorization verifier for this withdrawal action.
+ * Real-customer capture remains unavailable until an approved evidence
+ * process is implemented. The only runtime exception is a separately gated
+ * synthetic Preview adapter for one exact test tenant. An implementation may
+ * report ready only when its reference can be verified by the P4-A verifier.
  */
 export interface CustomerWhatsAppWithdrawalEvidenceCapture {
-  isReady(): boolean;
+  isReady(tenantId?: string): boolean;
   capture(
     request: CustomerWhatsAppWithdrawalEvidenceCaptureRequest,
   ): Promise<string>;

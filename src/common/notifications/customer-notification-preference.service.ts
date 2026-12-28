@@ -33,6 +33,7 @@ export type SystemSupersessionReason =
 
 export interface CustomerAuthorizationEvidenceRequest {
   action: CustomerEvidenceAction;
+  decision: CustomerEvidenceDecision;
   reference: string;
   tenantId: string;
   customerId: string;
@@ -50,8 +51,9 @@ export interface VerifiedCustomerAuthorizationEvidence {
   customerId: string;
   purpose: 'TRANSACTIONAL_NOTIFICATIONS';
   notificationType?: string;
-  captureMethod: 'CUSTOMER_DIRECT' | 'STAFF_ASSISTED';
+  captureMethod: 'CUSTOMER_DIRECT' | 'STAFF_ASSISTED' | 'SYSTEM';
   directCustomerEvidence: boolean;
+  evidenceMode?: 'SYNTHETIC_PREVIEW';
   noticeVersion: number;
   recipientPhoneE164?: string;
   recipientBindingReference?: string;
@@ -65,6 +67,7 @@ export interface CustomerAuthorizationEvidenceVerifier {
   verify(
     request: CustomerAuthorizationEvidenceRequest,
   ): Promise<VerifiedCustomerAuthorizationEvidence | null>;
+  isSyntheticPreviewEnabledForTenant?(tenantId: string): boolean;
 }
 
 @Injectable()
@@ -156,6 +159,7 @@ interface FallbackProjection {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PREFERENCE_PURPOSE = 'TRANSACTIONAL_NOTIFICATIONS';
+const SYNTHETIC_PREFERENCE_SOURCE_PREFIX = 'SYNTHETIC_PREVIEW:';
 const SMS_CHANNEL = 'SMS';
 const DEFAULT_WA_TYPES = [
   'earn-confirmed',
@@ -198,10 +202,13 @@ export class CustomerNotificationPreferenceService {
   ): Promise<PreferenceOperationResult> {
     const actor = assertStaffNotificationActor(context);
     const customer = await this.lockCustomer(tx, actor.tenantId, customerId);
+    const source = 'P4_INITIAL_NOTIFICATION_REGISTRATION';
     const marker = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "CustomerNotificationPreferenceEvent"
       WHERE "tenantId" = ${actor.tenantId} AND "customerId" = ${customerId}
-        AND "source" = 'P4_INITIAL_NOTIFICATION_REGISTRATION'
+        AND "source" IN (
+          ${source}, ${this.syntheticPreferenceSource(source)}
+        )
       LIMIT 1
     `;
     if (marker.length)
@@ -211,13 +218,7 @@ export class CustomerNotificationPreferenceService {
         customerId,
         'ALREADY_APPLIED',
       );
-    return this.applyInitialChoice(
-      tx,
-      actor,
-      customer,
-      input,
-      'P4_INITIAL_NOTIFICATION_REGISTRATION',
-    );
+    return this.applyInitialChoice(tx, actor, customer, input, source);
   }
 
   async enrollExistingCustomerOnce(
@@ -231,7 +232,10 @@ export class CustomerNotificationPreferenceService {
       const prior = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "CustomerNotificationPreferenceEvent"
         WHERE "tenantId" = ${actor.tenantId} AND "customerId" = ${customerId}
-          AND "source" = 'P4_EXISTING_CUSTOMER_ENROLMENT'
+          AND "source" IN (
+            'P4_EXISTING_CUSTOMER_ENROLMENT',
+            ${this.syntheticPreferenceSource('P4_EXISTING_CUSTOMER_ENROLMENT')}
+          )
         LIMIT 1
       `;
       const preference = await this.lockPreference(
@@ -271,7 +275,7 @@ export class CustomerNotificationPreferenceService {
       );
       if (
         existing?.channel === SMS_CHANNEL &&
-        existing.source === 'P4_SMS_SELECTION'
+        this.matchesPreferenceSource(existing.source, 'P4_SMS_SELECTION')
       ) {
         return this.currentResult(
           tx,
@@ -293,7 +297,7 @@ export class CustomerNotificationPreferenceService {
         actor,
         customerId,
         SMS_CHANNEL,
-        'P4_SMS_SELECTION',
+        this.preferenceSourceForEvidence('P4_SMS_SELECTION', evidence),
         evidence.reference,
       );
       return this.currentResult(tx, actor.tenantId, customerId, 'APPLIED');
@@ -427,7 +431,10 @@ export class CustomerNotificationPreferenceService {
         actor,
         customerId,
         choice,
-        'P4_PROFILE_NOTIFICATION_PREFERENCE',
+        this.preferenceSourceForEvidence(
+          'P4_PROFILE_NOTIFICATION_PREFERENCE',
+          preferenceEvidence,
+        ),
         preferenceEvidence.reference,
       );
       return this.currentResult(tx, actor.tenantId, customerId, 'APPLIED');
@@ -1039,7 +1046,7 @@ export class CustomerNotificationPreferenceService {
       actor.tenantId,
       customer.id,
     );
-    if (preference?.source === source)
+    if (this.matchesPreferenceSource(preference?.source, source))
       return this.currentResult(
         tx,
         actor.tenantId,
@@ -1083,7 +1090,7 @@ export class CustomerNotificationPreferenceService {
       actor,
       customer.id,
       channel,
-      source,
+      this.preferenceSourceForEvidence(source, preferenceEvidence),
       preferenceEvidence.reference,
     );
     for (const [notificationType, reference] of Object.entries(
@@ -1121,6 +1128,29 @@ export class CustomerNotificationPreferenceService {
     };
   }
 
+  private syntheticPreferenceSource(source: string): string {
+    return `${SYNTHETIC_PREFERENCE_SOURCE_PREFIX}${source}`;
+  }
+
+  private preferenceSourceForEvidence(
+    source: string,
+    evidence: VerifiedCustomerAuthorizationEvidence,
+  ): string {
+    return evidence.evidenceMode === 'SYNTHETIC_PREVIEW'
+      ? this.syntheticPreferenceSource(source)
+      : source;
+  }
+
+  private matchesPreferenceSource(
+    persistedSource: string | null | undefined,
+    expectedSource: string,
+  ): boolean {
+    return (
+      persistedSource === expectedSource ||
+      persistedSource === this.syntheticPreferenceSource(expectedSource)
+    );
+  }
+
   private assertDistinctWhatsAppEvidence(
     references: WhatsAppAuthorizationEvidenceReferences,
   ): void {
@@ -1153,6 +1183,7 @@ export class CustomerNotificationPreferenceService {
       );
     const evidence = await this.evidenceVerifier.verify({
       action,
+      decision,
       reference,
       tenantId: actor.tenantId,
       customerId: customer.id,
@@ -1160,6 +1191,33 @@ export class CustomerNotificationPreferenceService {
       recipientPhoneE164: customer.phoneE164,
       ...(notificationType ? { notificationType } : {}),
     });
+    const syntheticChannelActionAllowed =
+      action === 'SELECT_SMS' ||
+      action === 'SELECT_EMAIL' ||
+      action === 'DECLINE_NOTIFICATIONS';
+    if (
+      evidence?.evidenceMode === 'SYNTHETIC_PREVIEW' &&
+      !syntheticChannelActionAllowed
+    ) {
+      throw new ForbiddenException(
+        'Synthetic evidence cannot authorize consent or fallback changes',
+      );
+    }
+    const directEvidenceAllowed =
+      evidence !== null &&
+      evidence !== undefined &&
+      evidence.evidenceMode === undefined &&
+      evidence.directCustomerEvidence &&
+      (evidence.captureMethod === 'CUSTOMER_DIRECT' ||
+        evidence.captureMethod === 'STAFF_ASSISTED');
+    const syntheticEvidenceAllowed =
+      evidence?.evidenceMode === 'SYNTHETIC_PREVIEW' &&
+      evidence.captureMethod === 'SYSTEM' &&
+      evidence.directCustomerEvidence === false &&
+      syntheticChannelActionAllowed &&
+      this.evidenceVerifier.isSyntheticPreviewEnabledForTenant?.(
+        actor.tenantId,
+      ) === true;
     if (
       !evidence ||
       evidence.reference !== reference ||
@@ -1170,8 +1228,7 @@ export class CustomerNotificationPreferenceService {
       evidence.purpose !== PREFERENCE_PURPOSE ||
       (notificationType !== undefined &&
         evidence.notificationType !== notificationType) ||
-      !evidence.directCustomerEvidence ||
-      !['CUSTOMER_DIRECT', 'STAFF_ASSISTED'].includes(evidence.captureMethod) ||
+      !(directEvidenceAllowed || syntheticEvidenceAllowed) ||
       evidence.noticeVersion !== CURRENT_NOTIFICATION_NOTICE_VERSION
     ) {
       throw new ForbiddenException(

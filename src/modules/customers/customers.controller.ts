@@ -121,8 +121,10 @@ export class CustomersController {
       },
     },
   })
-  registrationNotificationCaptureStatus() {
-    return this.customersService.registrationNotificationCaptureStatus();
+  registrationNotificationCaptureStatus(@Req() request: AuthenticatedRequest) {
+    return this.customersService.registrationNotificationCaptureStatus(
+      request.authContext!.user.tenantId,
+    );
   }
 
   @Post()

@@ -83,6 +83,7 @@ describe('P4-A staff notification authorization boundary', () => {
     await expect(
       verifier.verify({
         action: 'GRANT_WHATSAPP',
+        decision: 'AFFIRM',
         reference: '65d6f59f-df18-4f06-a418-2dc3a14c3d76',
         tenantId: 'tenant-1',
         customerId: 'customer-1',

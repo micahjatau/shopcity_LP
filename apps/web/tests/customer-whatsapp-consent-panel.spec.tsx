@@ -99,7 +99,9 @@ describe('CustomerWhatsAppConsentPanel', () => {
     expect(await screen.findAllByText('WhatsApp')).toHaveLength(2);
     expect(screen.getByText('Active')).toBeVisible();
     expect(
-      screen.getByText(/Withdrawal is unavailable until an approved/),
+      screen.getByText(
+        'Withdrawal is not available here. Please contact your supervisor.',
+      ),
     ).toBeVisible();
     expect(
       screen.queryByRole('button', { name: 'Withdraw WhatsApp consent' }),
@@ -107,6 +109,28 @@ describe('CustomerWhatsAppConsentPanel', () => {
     expect(customersControllerWithdrawWhatsAppConsentV1).not.toHaveBeenCalled();
     const { violations } = await runAxe(container);
     expect(violations).toHaveLength(0);
+  });
+
+  it('keeps a persisted synthetic preference visibly marked after capture is unavailable', async () => {
+    jest
+      .mocked(customersControllerGetCustomerNotificationPreferencesV1)
+      .mockResolvedValueOnce(
+        readResult({
+          preference: {
+            channel: 'SMS',
+            version: 1,
+            source: 'SYNTHETIC_PREVIEW:P4_SMS_SELECTION',
+            currentEventId: 'synthetic-preference-event-id',
+          },
+        }),
+      );
+    render(<CustomerWhatsAppConsentPanel customerId="p4-synthetic-customer" />);
+
+    expect(
+      await screen.findByText(
+        'This preference is test data, not customer consent. It cannot authorize messages.',
+      ),
+    ).toBeVisible();
   });
 
   it('keeps the existing-customer selection unselected and disabled while capture is unavailable', async () => {
@@ -136,6 +160,44 @@ describe('CustomerWhatsAppConsentPanel', () => {
     ).toBeDisabled();
   });
 
+  it('does not present WhatsApp re-enrolment when synthetic capture is unavailable', async () => {
+    jest
+      .mocked(customersControllerGetCustomerNotificationPreferencesV1)
+      .mockResolvedValueOnce(
+        readResult({
+          preference: {
+            channel: 'WHATSAPP',
+            version: 1,
+            source: 'P4_TEST',
+            currentEventId: 'preference-event-id',
+          },
+          whatsappConsent: {
+            status: 'WITHDRAWN',
+            authorized: false,
+            currentEventId: 'withdrawn-event-id',
+          },
+          customerPreferenceCaptureAvailable: true,
+          existingCustomerEnrollmentAvailable: false,
+          whatsappReenrollmentAvailable: false,
+        }),
+      );
+    render(<CustomerWhatsAppConsentPanel customerId="p4d-customer" />);
+
+    expect(
+      await screen.findByText(
+        'WhatsApp cannot be re-enabled here. A new customer request is required.',
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole('button', {
+        name: 'Start WhatsApp consent re-enrolment',
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      customersControllerReenrollCustomerWhatsAppConsentV1,
+    ).not.toHaveBeenCalled();
+  });
+
   it('requires explicit confirmation and preserves preference while reporting reconciliation', async () => {
     jest
       .mocked(customersControllerGetCustomerNotificationPreferencesV1)
@@ -159,6 +221,8 @@ describe('CustomerWhatsAppConsentPanel', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: 'Withdraw WhatsApp consent' }),
     );
+    expect(screen.getByText(/Test mode only/)).toBeVisible();
+    expect(screen.getByText(/These are disposable test records/)).toBeVisible();
     expect(
       screen.getByRole('group', {
         name: 'Confirm WhatsApp consent withdrawal',
@@ -172,7 +236,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
 
     expect(
       await screen.findByText(
-        'WhatsApp consent withdrawn. 2 existing submissions require reconciliation; they were not recalled.',
+        'WhatsApp consent withdrawn. 2 existing messages need follow-up; sent messages cannot be recalled.',
       ),
     ).toBeVisible();
     expect(screen.getByText('Withdrawn')).toBeVisible();
@@ -250,7 +314,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
 
     expect(
       await screen.findByText(
-        'Withdrawal is unavailable until an approved customer-request evidence process is configured.',
+        'Withdrawal was not recorded. Please contact your supervisor.',
       ),
     ).toBeVisible();
     expect(
@@ -566,9 +630,7 @@ describe('CustomerWhatsAppConsentPanel', () => {
     );
 
     expect(
-      await screen.findByText(
-        'No transactional notification channel was selected.',
-      ),
+      await screen.findByText('No notification channel was selected.'),
     ).toBeVisible();
     expect(
       customersControllerEnrollExistingCustomerNotificationPreferenceV1,
@@ -603,13 +665,13 @@ describe('CustomerWhatsAppConsentPanel', () => {
     render(<CustomerWhatsAppConsentPanel customerId="p4d-customer" />);
     fireEvent.click(
       await screen.findByRole('button', {
-        name: 'Record fresh WhatsApp authorization',
+        name: 'Start WhatsApp consent re-enrolment',
       }),
     );
 
     expect(
       await screen.findByText(
-        'Fresh WhatsApp authorization was recorded. Previous fallback permission was not restored.',
+        'WhatsApp consent was recorded from a separate customer request.',
       ),
     ).toBeVisible();
     expect(

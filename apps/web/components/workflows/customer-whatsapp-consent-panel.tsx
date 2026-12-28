@@ -21,7 +21,7 @@ function channelLabel(
 ): string {
   if (channel === 'SMS') return 'SMS';
   if (channel === 'WHATSAPP') return 'WhatsApp';
-  if (channel === 'EMAIL') return 'Email (future-only)';
+  if (channel === 'EMAIL') return 'Email';
   if (channel === 'NONE') return 'None';
   return 'No channel selected';
 }
@@ -172,10 +172,10 @@ export function CustomerWhatsAppConsentPanel({
         const count = result.reconciliationRequiredCount;
         setMessage(
           result.status === 'ALREADY_APPLIED'
-            ? 'WhatsApp consent was already withdrawn. Existing accepted, in-flight or ambiguous submissions are not recalled; ambiguous outcomes may require reconciliation.'
+            ? 'WhatsApp consent was already withdrawn. Messages already sent or in progress cannot be recalled.'
             : count > 0
-              ? `WhatsApp consent withdrawn. ${count} existing submission${count === 1 ? '' : 's'} require reconciliation; they were not recalled.`
-              : 'WhatsApp consent withdrawn. The current P3-B check reported no submission requiring reconciliation.',
+              ? `WhatsApp consent withdrawn. ${count} existing message${count === 1 ? '' : 's'} need follow-up; sent messages cannot be recalled.`
+              : 'WhatsApp consent withdrawn. Messages already sent or in progress cannot be recalled.',
         );
         setConfirming(false);
         return;
@@ -200,7 +200,7 @@ export function CustomerWhatsAppConsentPanel({
             : current,
         );
         setMessage(
-          'Withdrawal is unavailable until an approved customer-request evidence process is configured.',
+          'Withdrawal was not recorded. Please contact your supervisor.',
         );
         setConfirming(false);
         return;
@@ -239,8 +239,8 @@ export function CustomerWhatsAppConsentPanel({
     setBusy(true);
     setMessage(
       isReenrollment
-        ? 'Capturing fresh WhatsApp authorization…'
-        : 'Saving the customer notification choice…',
+        ? 'Recording the new customer request…'
+        : 'Saving notification preference…',
     );
     try {
       const response = isReenrollment
@@ -274,19 +274,19 @@ export function CustomerWhatsAppConsentPanel({
           !isReenrollment
         ) {
           setMessage(
-            'A notification preference was already enrolled. Current state refreshed.',
+            'A preference already exists. The current setting was refreshed.',
           );
           setRetryAttempt((attempt) => attempt + 1);
           return;
         }
         setMessage(
           isReenrollment
-            ? 'Fresh WhatsApp authorization was recorded. Previous fallback permission was not restored.'
+            ? 'WhatsApp consent was recorded from a separate customer request.'
             : currentChoice === 'EMAIL'
-              ? 'Email preference saved for future support. No email was sent.'
+              ? 'Email preference saved for future use. No email was sent.'
               : currentChoice === 'NONE'
-                ? 'No transactional notification channel was selected.'
-                : 'Customer notification preference saved. No message was sent.',
+                ? 'No notification channel was selected.'
+                : 'Notification preference saved. No message was sent.',
         );
         setRetryAttempt((attempt) => attempt + 1);
         return;
@@ -299,14 +299,10 @@ export function CustomerWhatsAppConsentPanel({
         return;
       }
       if (response.status === 503) {
-        setMessage(
-          'Preference capture is unavailable until an approved customer-evidence process is configured.',
-        );
+        setMessage('Preference was not saved. Please contact your supervisor.');
         return;
       }
-      setMessage(
-        `Customer preference could not be saved (${response.status}).`,
-      );
+      setMessage('Notification preference could not be saved. Try again.');
     } catch {
       if (requestGenerationRef.current === requestGeneration) {
         setMessage('Customer preference could not be saved. Try again.');
@@ -335,9 +331,7 @@ export function CustomerWhatsAppConsentPanel({
       aria-labelledby="profile-whatsapp-preferences-title"
       aria-busy={resource.customerId === customerId && busy}
     >
-      <h3 id="profile-whatsapp-preferences-title">
-        Transactional notification preferences
-      </h3>
+      <h3 id="profile-whatsapp-preferences-title">Notification preferences</h3>
       {currentResource.state === 'loading' ? (
         <p role="status">Loading notification preferences…</p>
       ) : currentResource.state === 'error' ? (
@@ -353,6 +347,31 @@ export function CustomerWhatsAppConsentPanel({
         </div>
       ) : (
         <>
+          {currentResource.data.customerPreferenceCaptureAvailable ||
+          currentResource.data.existingCustomerEnrollmentAvailable ||
+          currentResource.data.whatsappWithdrawalAvailable ||
+          currentResource.data.whatsappReenrollmentAvailable ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+            >
+              Test mode only. These are disposable test records. This does not
+              record valid real consent or send messages.
+            </div>
+          ) : null}
+          {currentResource.data.preference?.source?.startsWith(
+            'SYNTHETIC_PREVIEW:',
+          ) ? (
+            <p
+              role="status"
+              aria-live="polite"
+              className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+            >
+              This preference is test data, not customer consent. It cannot
+              authorize messages.
+            </p>
+          ) : null}
           <dl className="supervisor-profile-consent-grid">
             <div>
               <dt>Current notification preference</dt>
@@ -374,28 +393,39 @@ export function CustomerWhatsAppConsentPanel({
             }
             helpText={
               currentResource.data.customerPreferenceCaptureAvailable
-                ? 'A channel choice requires customer-attributable evidence. Email is preference-only; no email is sent.'
-                : 'Preference changes are unavailable until an approved customer-evidence process is configured.'
+                ? 'Test preferences only. Email is saved for future use; no email is sent.'
+                : 'Preferences cannot be changed right now.'
             }
             onChange={(choice) => setDraft({ customerId, choice })}
           />
           <p className="mt-2 text-sm">
-            None records no transactional channel; it does not withdraw separate
-            WhatsApp consent or change marketing consent.
+            None means no notification channel. It does not change marketing
+            choices or withdraw WhatsApp consent.
           </p>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={busy || !canSavePreference}
-            onClick={() => void savePreference()}
-          >
-            {currentChoice === 'WHATSAPP' &&
-            ['WITHDRAWN', 'SUPERSEDED'].includes(
-              currentResource.data.whatsappConsent.status,
-            )
-              ? 'Record fresh WhatsApp authorization'
-              : 'Save notification preference'}
-          </Button>
+          {currentChoice === 'WHATSAPP' &&
+          ['WITHDRAWN', 'SUPERSEDED'].includes(
+            currentResource.data.whatsappConsent.status,
+          ) &&
+          !currentResource.data.whatsappReenrollmentAvailable ? (
+            <p className="mt-2 text-sm">
+              WhatsApp cannot be re-enabled here. A new customer request is
+              required.
+            </p>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy || !canSavePreference}
+              onClick={() => void savePreference()}
+            >
+              {currentChoice === 'WHATSAPP' &&
+              ['WITHDRAWN', 'SUPERSEDED'].includes(
+                currentResource.data.whatsappConsent.status,
+              )
+                ? 'Start WhatsApp consent re-enrolment'
+                : 'Save notification preference'}
+            </Button>
+          )}
           {currentResource.data.whatsappConsent.status === 'ACTIVE' ? (
             currentResource.data.whatsappWithdrawalAvailable ? (
               <div className="mt-3">
@@ -407,9 +437,8 @@ export function CustomerWhatsAppConsentPanel({
                   >
                     <p>
                       Record the customer&apos;s request to withdraw WhatsApp
-                      consent? This blocks new WhatsApp submissions. Existing
-                      accepted or in-flight submissions are not recalled, and
-                      the channel will not switch to SMS.
+                      consent? This stops new WhatsApp messages. Messages
+                      already sent or in progress cannot be recalled.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <Button
@@ -445,21 +474,18 @@ export function CustomerWhatsAppConsentPanel({
               </div>
             ) : (
               <p className="mt-3">
-                Withdrawal is unavailable until an approved customer-request
-                evidence process is configured. Staff confirmation alone is not
-                customer evidence.
+                Withdrawal is not available here. Please contact your
+                supervisor.
               </p>
             )
           ) : currentResource.data.whatsappConsent.status === 'WITHDRAWN' ? (
             <p className="mt-3">
-              Consent is withdrawn. Existing accepted, in-flight or ambiguous
-              submissions are not recalled; ambiguous outcomes may require
-              reconciliation. Staff cannot reactivate consent from this profile;
-              fresh evidence is required for a separate re-enrolment flow.
+              WhatsApp consent is withdrawn. A new customer request is required
+              before it can be re-enabled.
             </p>
           ) : (
             <p className="mt-3">
-              No active WhatsApp consent is available to withdraw.
+              There is no active WhatsApp consent to withdraw.
             </p>
           )}
           {message ? (

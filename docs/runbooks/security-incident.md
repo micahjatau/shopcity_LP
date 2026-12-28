@@ -25,3 +25,4 @@ For a suspected POS authenticator, WebAuthn credential, or device compromise, us
 - Do not erase evidence before it is preserved.
 - Do not request direct ledger mutation as a security mitigation.
 - Keep secrets, tokens, and protected customer data out of shared incident notes unless redacted.
+- Vercel CLI `project protection` output may include raw deployment-protection bypass values. Do not print it directly or save the unfiltered response; use the secure dashboard or an allowlisted read-only projection that omits the entire bypass-secret collection.

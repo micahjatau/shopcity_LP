@@ -80,9 +80,7 @@ describe('CustomerRegistrationFlow', () => {
       data: { data: { id: 'customer-default-off' } },
     } as never);
     await renderFlow();
-    expect(
-      screen.queryByText('Synthetic preview only'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('Test mode only')).not.toBeInTheDocument();
     fillDetails();
     acceptAndReview();
     expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
@@ -103,7 +101,7 @@ describe('CustomerRegistrationFlow', () => {
     acceptAndReview(true);
 
     expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
-    expect(screen.getByText('Loyalty consent · v1.2')).toBeInTheDocument();
+    expect(screen.getByText('Loyalty service consent')).toBeInTheDocument();
     expect(screen.getAllByText('Granted')).toHaveLength(2);
     expect(screen.getByText('Marketing opt-in')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
@@ -120,7 +118,7 @@ describe('CustomerRegistrationFlow', () => {
     );
   });
 
-  it('keeps WhatsApp intent separate from consent and requires both before review', async () => {
+  it('keeps the channel radios simple and blocks WhatsApp without separate customer consent', async () => {
     jest
       .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
       .mockResolvedValueOnce({
@@ -129,14 +127,11 @@ describe('CustomerRegistrationFlow', () => {
           data: { registrationNotificationCaptureAvailable: true },
         },
       } as never);
-    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
-      status: 201,
-      data: { data: { id: 'customer-whatsapp' } },
-    } as never);
 
     await renderFlow();
     fillDetails();
-    await screen.findByText('Synthetic preview only');
+    await screen.findByText('Test mode only');
+    expect(screen.getByText(/These are disposable test records/)).toBeVisible();
     fireEvent.click(
       screen.getByLabelText('Loyalty service consent (required)'),
     );
@@ -145,48 +140,15 @@ describe('CustomerRegistrationFlow', () => {
     expect(screen.getByRole('radio', { name: /Email/ })).not.toBeChecked();
     expect(screen.getByRole('radio', { name: /None/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: /WhatsApp/ }));
-    expect(
-      screen.getByRole('checkbox', {
-        name: 'Customer separately consents to transactional WhatsApp messages',
-      }),
-    ).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: /WhatsApp/ })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
     expect(
       screen.getByRole('heading', { name: 'Consent' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent(
-      'requires separate affirmative customer consent',
+      'WhatsApp needs separate customer consent',
     );
-
-    fireEvent.click(
-      screen.getByRole('checkbox', {
-        name: 'Customer separately consents to transactional WhatsApp messages',
-      }),
-    );
-    expect(
-      screen.getByRole('checkbox', { name: 'Earn confirmation' }),
-    ).not.toBeChecked();
-    fireEvent.click(
-      screen.getByRole('checkbox', { name: 'Earn confirmation' }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
-    expect(screen.getByRole('heading', { name: 'Review' })).toBeInTheDocument();
-    expect(
-      screen.getByText('WhatsApp selected with separate consent intent'),
-    ).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
-    await screen.findByRole('heading', { name: 'Registration successful' });
-    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
-      expect.objectContaining({
-        notificationRegistration: {
-          choice: 'WHATSAPP',
-          whatsappConsent: true,
-          smsFallbackNotificationTypes: ['earn-confirmed'],
-        },
-      }),
-      expect.anything(),
-    );
+    expect(customersControllerCreateCustomerV1).not.toHaveBeenCalled();
   });
 
   it('keeps the form open and reports a fail-closed capture error', async () => {
@@ -204,7 +166,7 @@ describe('CustomerRegistrationFlow', () => {
     } as never);
     await renderFlow();
     fillDetails();
-    await screen.findByText('Synthetic preview only');
+    await screen.findByText('Test mode only');
     fireEvent.click(
       screen.getByLabelText('Loyalty service consent (required)'),
     );
@@ -240,7 +202,7 @@ describe('CustomerRegistrationFlow', () => {
       screen.getByLabelText('Loyalty service consent (required)'),
     );
     fireEvent.click(screen.getByLabelText('Marketing opt-in (optional)'));
-    await screen.findByText('Synthetic preview only');
+    await screen.findByText('Test mode only');
     fireEvent.click(
       screen.getByRole('radio', {
         name: /None/,
@@ -248,7 +210,7 @@ describe('CustomerRegistrationFlow', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
     expect(
-      screen.getByText('None selected; no transactional channel'),
+      screen.getByText('None selected; no notification channel'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
     await screen.findByRole('heading', { name: 'Registration successful' });
@@ -281,11 +243,11 @@ describe('CustomerRegistrationFlow', () => {
       screen.getByLabelText('Loyalty service consent (required)'),
     );
     fireEvent.click(screen.getByLabelText('Marketing opt-in (optional)'));
-    await screen.findByText('Synthetic preview only');
+    await screen.findByText('Test mode only');
     fireEvent.click(screen.getByRole('radio', { name: /Email/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
     expect(
-      screen.getByText('Email selected; delivery is not available'),
+      screen.getByText('Email selected; no email is sent'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
     await screen.findByRole('heading', { name: 'Registration successful' });
@@ -318,16 +280,14 @@ describe('CustomerRegistrationFlow', () => {
     fireEvent.click(
       screen.getByLabelText('Loyalty service consent (required)'),
     );
-    await screen.findByText('Synthetic preview only');
+    await screen.findByText('Test mode only');
     fireEvent.click(
       screen.getByRole('button', {
-        name: 'Clear choice and leave preference unset',
+        name: 'Clear choice',
       }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
-    expect(
-      screen.getByText('Unset; no preference recorded'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No choice saved')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
     await screen.findByRole('heading', { name: 'Registration successful' });
     expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(

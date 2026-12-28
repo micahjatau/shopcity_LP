@@ -73,6 +73,7 @@ function setup(
     providerOutcome?: Awaited<ReturnType<WhatsAppProvider['sendTemplate']>>;
     payload?: unknown;
     reservationResult?: unknown;
+    authorizationResult?: unknown;
     notificationType?: NotificationType;
     databaseTimes?: readonly Date[];
     databaseClockFailureAt?: number;
@@ -104,7 +105,9 @@ function setup(
   const reserve = jest
     .fn()
     .mockResolvedValue(options.reservationResult ?? reservation);
-  const beginSubmission = jest.fn().mockResolvedValue(authorization);
+  const beginSubmission = jest
+    .fn()
+    .mockResolvedValue(options.authorizationResult ?? authorization);
   const recordOutcome = jest.fn().mockResolvedValue({ status: 'RECORDED' });
   const suppressBeforeSubmission = jest
     .fn()
@@ -185,6 +188,31 @@ describe('WhatsAppOutboxDispatchService', () => {
       'token-1',
       1,
       { kind: 'provider-accepted', providerMessageId: 'wamid.synthetic-1' },
+    );
+  });
+
+  it('never starts provider I/O after final submission authorization rejects synthetic evidence', async () => {
+    const { service, beginSubmission, suppressBeforeSubmission, sendTemplate } =
+      setup({
+        authorizationResult: {
+          status: 'DENIED',
+          reason: 'CONSENT_NOT_CURRENT',
+        },
+      });
+
+    await service.processOutboxEvent({ id: 'outbox-1', tenantId: 'tenant-1' });
+
+    expect(beginSubmission).toHaveBeenCalledWith(
+      identity,
+      expect.any(String),
+      'token-1',
+      1,
+    );
+    expect(sendTemplate).not.toHaveBeenCalled();
+    expect(suppressBeforeSubmission).toHaveBeenCalledWith(
+      identity,
+      'whatsapp.consent_not_current',
+      'WHATSAPP',
     );
   });
 

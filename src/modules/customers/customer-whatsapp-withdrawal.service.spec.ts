@@ -14,7 +14,26 @@ const activeEventId = 'c5b76351-e84f-4f37-96d2-8eb9e97bfc39';
 const withdrawnEventId = '5160f53b-4c8f-465b-8d90-b4c11486cf44';
 const evidenceReference = '7a3175a3-4f91-44e1-97b8-8552284b31df';
 const customerId = 'd176a5d4-c31c-46c1-8f25-d822d69b34cb';
-const actor = {} as AuthContext;
+const actor = (() => {
+  const expiresAt = new Date(Date.now() + 60_000);
+  return {
+    session: {
+      id: 'session-id',
+      userId: 'staff-1',
+      tenantId: 'tenant-1',
+      status: 'ACTIVE',
+      purpose: 'USER',
+      expiresAt,
+    } as unknown as AuthContext['session'],
+    user: {
+      id: 'staff-1',
+      tenantId: 'tenant-1',
+      status: 'ACTIVE',
+      role: 'CASHIER',
+      tenant: { id: 'tenant-1', status: 'ACTIVE' },
+    } as AuthContext['user'],
+  };
+})();
 
 function preferences(
   status: 'ACTIVE' | 'WITHDRAWN' | 'SUPERSEDED' | 'ABSENT' = 'ACTIVE',

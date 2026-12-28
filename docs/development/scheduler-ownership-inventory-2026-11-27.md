@@ -1,6 +1,6 @@
 # Scheduler ownership inventory — 2026-11-27
 
-**Status:** owner-supplied independent pre- and post-containment snapshots; no live query was performed in this session. This inventory does not authorize any further scheduler, deployment, Production, database, SMS, account-plan, or PR change.
+**Historical status:** owner-supplied independent pre- and post-containment snapshots dated 2026-11-27; they were not current-state evidence after that date. A direct Preview revalidation and containment was performed on 2026-12-28; see the addendum below. This inventory does not authorize reactivation, Production, deployment, account-plan, or unrelated database changes.
 
 ## Incident evidence and attribution boundary
 
@@ -132,3 +132,15 @@ The historical `openspec/changes/vercel-report-materialization-cron/` proposal/d
 - `vercel.json`, `apps/web/vercel.json`
 - `openspec/changes/supabase-cron-workerless-processing/`
 - `openspec/changes/vercel-report-materialization-cron/`
+
+## 2026-12-28 direct Preview revalidation and containment
+
+The owner requested investigation and confirmation of Preview scheduler containment while keeping live messaging disabled. A direct repeatable read-only database check used the configured Preview connection and verified project `nmuedccamqacgszvosvm`, PostgreSQL 17.6. At approximately 09:39 UTC, all seven jobs (IDs 1–7) were active. Names and schedules matched the historical inventory, but every current command fingerprint differed from the 2026-11-27 snapshot. Each safe-target projection identified `/api/v1/internal/scheduled-jobs`; Vercel `inspect` resolved the target alias to project `shopcity-api`, target Preview, READY deployment created 2026-12-05. The older 2026-11-27 host/fingerprint snapshot was therefore stale. Raw Cron commands, headers, bodies, and secret values were not selected or emitted. The candidate root `vercel.json` contains no Vercel Cron declaration.
+
+The active Cron run history continued through 09:39 UTC, including F0/job 1 and F10/job 7 every-minute records. `ScheduledJobRun` showed latest F8 at 2026-12-28 09:00:04.807 UTC and latest F10 at 2026-12-05 14:34:00.981 UTC. The six retained `pg_net` response records in the observation range were HTTP 201 and spanned 04:00–09:00 UTC on 2026-12-28; `net._http_response` did not retain the endpoint URL, and there is no established request-ID map from these records to Cron jobs or app runs. Do not equate Cron SQL success or HTTP 201 with business success.
+
+Because all seven route-owning schedules were active despite the no-scheduler requirement, the owner request was treated as authorization for a reversible Preview-only pause. In one transaction, `cron.alter_job(job_id := <id>, active := false)` was called once for each exact verified ID 1 through 7. The rows, definitions, and run history were preserved; no `cron.unschedule`, history deletion, queue edit, SMS retry, or message replay occurred. An auxiliary trailing verification query in the shell wrapper had a SQL typo after `COMMIT`; the transaction had already committed. A separate read-only verification at 09:46:29 UTC confirmed all seven rows still present and inactive, 0 active jobs, 0 unfinished Cron runs, and 0 queued requests targeting the route. The latest Cron start remained 09:39:00.119 UTC; the latest retained global `pg_net` response remained 09:00:00.127 UTC. More than two one-minute intervals passed without another Cron start or retained HTTP response. Current containment and two-interval quiet observation: **PASS**; historical per-request correlation: **UNAVAILABLE**.
+
+Read-only Preview messaging aggregates show no SMS attempt/provider-ID/sent/delivery markers since 2026-11-27. Three `SmsMessage` rows created after that cutoff have no attempt markers. The database contains 1,232 delivered SMS records from earlier dates, with the latest recorded attempt on 2026-09-21; therefore no claim is made that no outbound messages ever existed. `WhatsAppMessage` and `WhatsAppSubmissionAttempt` were empty; no notification submission-state events occurred after the cutoff. Thirty-one `sms.send` outbox events remain PENDING, latest created 2026-12-05. Preserve these rows; do not retry. This supports no recorded Preview SMS/WhatsApp provider submission after 2026-11-27, not an external provider-side audit. No provider dashboard or delivery history was queried; the remote effective SMS provider-mode value remains unverified.
+
+Keep all seven jobs inactive. The older Preview deployment's effective DB target remains unverified, the authenticated preference UI is still blocked by the protected-browser session, and the schema drift/recovery gates remain open. No reactivation or live messaging is authorized.

@@ -2301,6 +2301,16 @@ function equalHash(left: string, right: string): boolean {
   return timingSafeEqual(Buffer.from(left, 'hex'), Buffer.from(right, 'hex'));
 }
 
+export function isValidCustomerAuthorizationAttribution(
+  method: string,
+  directCustomerEvidence: boolean,
+): boolean {
+  return (
+    directCustomerEvidence &&
+    (method === 'CUSTOMER_DIRECT' || method === 'STAFF_ASSISTED')
+  );
+}
+
 function validConsentSnapshot(
   consent: CurrentConsent,
   route: RouteRow,
@@ -2308,8 +2318,6 @@ function validConsentSnapshot(
 ): boolean {
   const validInterval = (from: Date, until: Date | null) =>
     from <= now && (until === null || until > now);
-  const validAttribution = (method: string, direct: boolean) =>
-    method === 'CUSTOMER_DIRECT' || (method === 'STAFF_ASSISTED' && direct);
   return (
     consent.currentEventId === route.consentEvidenceId &&
     consent.status === 'ACTIVE' &&
@@ -2327,8 +2335,11 @@ function validConsentSnapshot(
     consent.eventNoticeVersion === consent.noticeVersion &&
     validInterval(consent.validFrom, consent.validUntil) &&
     validInterval(consent.eventValidFrom, consent.eventValidUntil) &&
-    validAttribution(consent.captureMethod, consent.directCustomerEvidence) &&
-    validAttribution(
+    isValidCustomerAuthorizationAttribution(
+      consent.captureMethod,
+      consent.directCustomerEvidence,
+    ) &&
+    isValidCustomerAuthorizationAttribution(
       consent.eventCaptureMethod,
       consent.eventDirectCustomerEvidence,
     ) &&
@@ -2339,16 +2350,17 @@ function validConsentSnapshot(
 function validFallbackSnapshot(fallback: CurrentFallback, now: Date): boolean {
   const validInterval = (from: Date, until: Date | null) =>
     from <= now && (until === null || until > now);
-  const validAttribution = (method: string, direct: boolean) =>
-    method === 'CUSTOMER_DIRECT' || (method === 'STAFF_ASSISTED' && direct);
   return (
     fallback.authorized &&
     fallback.eventAuthorized &&
     fallback.eventChannel === 'SMS' &&
     validInterval(fallback.validFrom, fallback.validUntil) &&
     validInterval(fallback.eventValidFrom, fallback.eventValidUntil) &&
-    validAttribution(fallback.captureMethod, fallback.directCustomerEvidence) &&
-    validAttribution(
+    isValidCustomerAuthorizationAttribution(
+      fallback.captureMethod,
+      fallback.directCustomerEvidence,
+    ) &&
+    isValidCustomerAuthorizationAttribution(
       fallback.eventCaptureMethod,
       fallback.eventDirectCustomerEvidence,
     )

@@ -343,6 +343,23 @@ export const envValidationSchema = Joi.object({
     .truthy('true')
     .falsy('false')
     .default(false),
+  SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: Joi.boolean()
+    .truthy('true')
+    .falsy('false')
+    .default(false),
+  SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID: Joi.string()
+    .pattern(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    )
+    .optional(),
+  SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_REF: Joi.string()
+    .trim()
+    .min(1)
+    .optional(),
+  SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_SHA: Joi.string()
+    .trim()
+    .pattern(/^[a-f0-9]{40,64}$/i)
+    .optional(),
   WHATSAPP_ENABLED: Joi.boolean().truthy('true').falsy('false').default(false),
   WHATSAPP_PROVIDER_TIMEOUT_MS: Joi.when('WHATSAPP_ENABLED', {
     is: true,
@@ -507,6 +524,7 @@ export const envValidationSchema = Joi.object({
     .valid('fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent')
     .default('info'),
   RELEASE_SHA: Joi.string().default('dev'),
+  VERCEL_GIT_COMMIT_REF: Joi.string().optional(),
   VERCEL_GIT_COMMIT_SHA: Joi.string().optional(),
   GITHUB_SHA: Joi.string().optional(),
   RELEASE_VERSION: Joi.string().default('0.0.0-dev'),

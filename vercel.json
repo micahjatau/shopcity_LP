@@ -9,7 +9,9 @@
   },
   "git": {
     "deploymentEnabled": {
-      "release/preview-workerless-recertify-2026-11-25": false
+      "release/preview-workerless-recertify-2026-11-25": false,
+      "integration/synthetic-preview-p4f-20261228": false,
+      "optimization/release-b-vercel-bff-2026-11-29": false
     }
   },
   "builds": [

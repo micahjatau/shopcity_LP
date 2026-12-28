@@ -47,9 +47,18 @@ class SyntheticEvidenceVerifier implements CustomerAuthorizationEvidenceVerifier
     string,
     VerifiedCustomerAuthorizationEvidence
   >();
+  private readonly syntheticTenants = new Set<string>();
 
   add(evidence: VerifiedCustomerAuthorizationEvidence) {
     this.records.set(evidence.reference, evidence);
+  }
+
+  enableSyntheticTenant(tenantId: string) {
+    this.syntheticTenants.add(tenantId);
+  }
+
+  isSyntheticPreviewEnabledForTenant(tenantId: string): boolean {
+    return this.syntheticTenants.has(tenantId);
   }
 
   verify(
@@ -59,6 +68,7 @@ class SyntheticEvidenceVerifier implements CustomerAuthorizationEvidenceVerifier
     if (
       !evidence ||
       evidence.action !== request.action ||
+      evidence.decision !== request.decision ||
       evidence.tenantId !== request.tenantId ||
       evidence.customerId !== request.customerId ||
       evidence.purpose !== request.purpose ||
@@ -199,9 +209,10 @@ async function getPreference(fixture: Fixture) {
       currentEventId: string | null;
       version: number;
       evidenceReference: string | null;
+      source: string;
     }>
   >`
-    SELECT "channel", "currentEventId", "version", "evidenceReference"
+    SELECT "channel", "currentEventId", "version", "evidenceReference", "source"
     FROM "CustomerNotificationPreference"
     WHERE "tenantId" = ${fixture.tenantId} AND "customerId" = ${fixture.customerId}
   `;
@@ -303,6 +314,374 @@ describeP4a(
         process.env.WHATSAPP_TEMPLATE_STATUS_MAX_AGE_MS =
           previousTemplateStatusMaxAge;
       }
+    });
+
+    it('accepts synthetic channel evidence only for the enabled tenant and rejects atomic reference reuse', async () => {
+      const fixture = await createFixture('synthetic-preview-single-use');
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const syntheticOverrides: Partial<VerifiedCustomerAuthorizationEvidence> =
+        {
+          captureMethod: 'SYSTEM',
+          directCustomerEvidence: false,
+          evidenceMode: 'SYNTHETIC_PREVIEW',
+        };
+      const smsPreference = proof(
+        fixture,
+        'SELECT_SMS',
+        'AFFIRM',
+        syntheticOverrides,
+      );
+      const emailPreference = proof(
+        fixture,
+        'SELECT_EMAIL',
+        'AFFIRM',
+        syntheticOverrides,
+      );
+      evidenceVerifier.add(smsPreference);
+      evidenceVerifier.add(emailPreference);
+      const actor = staff(fixture.tenantId);
+
+      await expect(
+        service.selectSms(actor, fixture.customerId, smsPreference.reference),
+      ).resolves.toMatchObject({
+        status: 'APPLIED',
+        preferenceChannel: 'SMS',
+      });
+      const smsState = await getPreference(fixture);
+      expect(smsState?.evidenceReference).toBe(smsPreference.reference);
+      expect(smsState?.source).toBe('SYNTHETIC_PREVIEW:P4_SMS_SELECTION');
+      expect(await getConsent(fixture)).toBeNull();
+
+      await service.updateNotificationPreference(
+        actor,
+        fixture.customerId,
+        smsState?.currentEventId ?? null,
+        {
+          choice: 'EMAIL',
+          preferenceEvidenceReference: emailPreference.reference,
+        },
+      );
+      await expect(
+        service.selectSms(actor, fixture.customerId, smsPreference.reference),
+      ).rejects.toThrow(
+        'Customer authorization evidence must be fresh and single-use',
+      );
+    });
+
+    it('rejects synthetic channel evidence when the exact tenant gate is disabled', async () => {
+      const fixture = await createFixture('synthetic-preview-tenant-gate-off');
+      const preference = proof(fixture, 'SELECT_SMS', 'AFFIRM', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      evidenceVerifier.add(preference);
+
+      await expect(
+        service.selectSms(
+          staff(fixture.tenantId),
+          fixture.customerId,
+          preference.reference,
+        ),
+      ).rejects.toThrow('Verified customer authorization evidence is required');
+      expect(await getPreference(fixture)).toBeNull();
+    });
+
+    it('accepts a synthetic notification-decline preference without creating consent', async () => {
+      const fixture = await createFixture('synthetic-preview-decline-choice');
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const preference = proof(fixture, 'DECLINE_NOTIFICATIONS', 'REFUSE', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      evidenceVerifier.add(preference);
+
+      await expect(
+        service.registerInitialNotificationPreferences(
+          staff(fixture.tenantId),
+          fixture.customerId,
+          {
+            choice: 'NONE',
+            preferenceEvidenceReference: preference.reference,
+          },
+        ),
+      ).resolves.toMatchObject({
+        status: 'APPLIED',
+        preferenceChannel: 'NONE',
+      });
+      expect((await getPreference(fixture))?.evidenceReference).toBe(
+        preference.reference,
+      );
+      expect((await getPreference(fixture))?.source).toBe(
+        'SYNTHETIC_PREVIEW:P4_INITIAL_NOTIFICATION_REGISTRATION',
+      );
+      await expect(
+        service.registerInitialNotificationPreferences(
+          staff(fixture.tenantId),
+          fixture.customerId,
+          {
+            choice: 'NONE',
+            preferenceEvidenceReference: preference.reference,
+          },
+        ),
+      ).resolves.toMatchObject({
+        status: 'ALREADY_APPLIED',
+        preferenceChannel: 'NONE',
+      });
+      expect(await getConsent(fixture)).toBeNull();
+    });
+
+    it('preserves synthetic existing-customer enrollment idempotency in the source marker', async () => {
+      const fixture = await createFixture(
+        'synthetic-preview-existing-enrollment',
+      );
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const preference = proof(fixture, 'SELECT_EMAIL', 'AFFIRM', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      evidenceVerifier.add(preference);
+      const actor = staff(fixture.tenantId);
+      const input = {
+        choice: 'EMAIL' as const,
+        preferenceEvidenceReference: preference.reference,
+      };
+
+      await expect(
+        service.enrollExistingCustomerOnce(actor, fixture.customerId, input),
+      ).resolves.toMatchObject({
+        status: 'APPLIED',
+        preferenceChannel: 'EMAIL',
+      });
+      expect((await getPreference(fixture))?.source).toBe(
+        'SYNTHETIC_PREVIEW:P4_EXISTING_CUSTOMER_ENROLMENT',
+      );
+      await expect(
+        service.enrollExistingCustomerOnce(actor, fixture.customerId, input),
+      ).resolves.toMatchObject({ status: 'ALREADY_APPLIED' });
+    });
+
+    it('rejects synthetic WhatsApp consent before any consent or preference write', async () => {
+      const fixture = await createFixture(
+        'synthetic-preview-consent-rejection',
+      );
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const syntheticOverrides: Partial<VerifiedCustomerAuthorizationEvidence> =
+        {
+          captureMethod: 'SYSTEM',
+          directCustomerEvidence: false,
+          evidenceMode: 'SYNTHETIC_PREVIEW',
+        };
+      const preference = proof(
+        fixture,
+        'SELECT_WHATSAPP',
+        'AFFIRM',
+        syntheticOverrides,
+      );
+      const consent = proof(
+        fixture,
+        'GRANT_WHATSAPP',
+        'AFFIRM',
+        syntheticOverrides,
+      );
+      evidenceVerifier.add(preference);
+      evidenceVerifier.add(consent);
+
+      await expect(
+        service.registerInitialNotificationPreferences(
+          staff(fixture.tenantId),
+          fixture.customerId,
+          {
+            choice: 'WHATSAPP',
+            preferenceEvidenceReference: preference.reference,
+            whatsappConsentEvidenceReference: consent.reference,
+          },
+        ),
+      ).rejects.toThrow(
+        'Synthetic evidence cannot authorize consent or fallback changes',
+      );
+      expect(await getPreference(fixture)).toBeNull();
+      expect(await getConsent(fixture)).toBeNull();
+    });
+
+    it('rejects synthetic withdrawal before changing active consent', async () => {
+      const fixture = await createFixture(
+        'synthetic-preview-withdrawal-rejection',
+      );
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const actor = staff(fixture.tenantId);
+      const initial = whatsappProofs(fixture);
+      await service.registerInitialNotificationPreferences(
+        actor,
+        fixture.customerId,
+        {
+          choice: 'WHATSAPP',
+          preferenceEvidenceReference: initial.preference.reference,
+          whatsappConsentEvidenceReference: initial.consent.reference,
+        },
+      );
+      const current = await getConsent(fixture);
+      if (!current)
+        throw new Error('Expected active consent for withdrawal test');
+      const syntheticWithdrawal = proof(
+        fixture,
+        'WITHDRAW_WHATSAPP',
+        'AFFIRM',
+        {
+          captureMethod: 'SYSTEM',
+          directCustomerEvidence: false,
+          evidenceMode: 'SYNTHETIC_PREVIEW',
+        },
+      );
+      evidenceVerifier.add(syntheticWithdrawal);
+
+      await expect(
+        service.withdrawWhatsAppConsent(
+          actor,
+          fixture.customerId,
+          current.currentEventId,
+          syntheticWithdrawal.reference,
+        ),
+      ).rejects.toThrow(
+        'Synthetic evidence cannot authorize consent or fallback changes',
+      );
+      expect(await getConsent(fixture)).toMatchObject({
+        status: 'ACTIVE',
+        currentEventId: current.currentEventId,
+      });
+    });
+
+    it('rejects synthetic re-enrollment without changing withdrawn consent', async () => {
+      const fixture = await createFixture(
+        'synthetic-preview-reenrollment-rejection',
+      );
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const actor = staff(fixture.tenantId);
+      const initial = whatsappProofs(fixture);
+      await service.registerInitialNotificationPreferences(
+        actor,
+        fixture.customerId,
+        {
+          choice: 'WHATSAPP',
+          preferenceEvidenceReference: initial.preference.reference,
+          whatsappConsentEvidenceReference: initial.consent.reference,
+        },
+      );
+      const active = await getConsent(fixture);
+      if (!active) throw new Error('Expected active consent before withdrawal');
+      const directWithdrawal = proof(fixture, 'WITHDRAW_WHATSAPP');
+      evidenceVerifier.add(directWithdrawal);
+      await service.withdrawWhatsAppConsent(
+        actor,
+        fixture.customerId,
+        active.currentEventId,
+        directWithdrawal.reference,
+      );
+      const withdrawn = await getConsent(fixture);
+      if (!withdrawn)
+        throw new Error('Expected withdrawn consent before re-enrollment');
+      const syntheticPreference = proof(fixture, 'SELECT_WHATSAPP', 'AFFIRM', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      const syntheticReenrollment = proof(
+        fixture,
+        'REENROLL_WHATSAPP',
+        'AFFIRM',
+        {
+          captureMethod: 'SYSTEM',
+          directCustomerEvidence: false,
+          evidenceMode: 'SYNTHETIC_PREVIEW',
+        },
+      );
+      evidenceVerifier.add(syntheticPreference);
+      evidenceVerifier.add(syntheticReenrollment);
+
+      await expect(
+        service.reenrollWhatsAppConsent(
+          actor,
+          fixture.customerId,
+          withdrawn.currentEventId,
+          {
+            preferenceEvidenceReference: syntheticPreference.reference,
+            consentEvidenceReference: syntheticReenrollment.reference,
+          },
+        ),
+      ).rejects.toThrow(
+        'Synthetic evidence cannot authorize consent or fallback changes',
+      );
+      expect(await getConsent(fixture)).toMatchObject({
+        status: 'WITHDRAWN',
+        currentEventId: withdrawn.currentEventId,
+      });
+      const eventCounts = await prisma.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*) AS "count"
+        FROM "WhatsAppConsentEvent"
+        WHERE "tenantId" = ${fixture.tenantId} AND "customerId" = ${fixture.customerId}
+      `;
+      expect(Number(eventCounts[0]?.count ?? 0)).toBe(2);
+    });
+
+    it('rejects synthetic SMS-fallback evidence even when the injected verifier returns it', async () => {
+      const fixture = await createFixture('synthetic-preview-fallback-refusal');
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const fallback = proof(fixture, 'GRANT_SMS_FALLBACK', 'AFFIRM', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      evidenceVerifier.add(fallback);
+
+      await expect(
+        service.grantSmsFallback(
+          staff(fixture.tenantId),
+          fixture.customerId,
+          notificationType,
+          fallback.reference,
+        ),
+      ).rejects.toThrow(
+        'Synthetic evidence cannot authorize consent or fallback changes',
+      );
+      expect(await getFallback(fixture)).toBeNull();
+    });
+
+    it('allows only one concurrent transaction to consume a synthetic channel reference', async () => {
+      const fixture = await createFixture(
+        'synthetic-preview-concurrent-single-use',
+      );
+      evidenceVerifier.enableSyntheticTenant(fixture.tenantId);
+      const preference = proof(fixture, 'SELECT_SMS', 'AFFIRM', {
+        captureMethod: 'SYSTEM',
+        directCustomerEvidence: false,
+        evidenceMode: 'SYNTHETIC_PREVIEW',
+      });
+      evidenceVerifier.add(preference);
+      const actor = staff(fixture.tenantId);
+
+      const results = await Promise.all([
+        service.selectSms(actor, fixture.customerId, preference.reference),
+        service.selectSms(actor, fixture.customerId, preference.reference),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([
+        'ALREADY_APPLIED',
+        'APPLIED',
+      ]);
+      expect((await getPreference(fixture))?.evidenceReference).toBe(
+        preference.reference,
+      );
+      expect((await getPreference(fixture))?.source).toBe(
+        'SYNTHETIC_PREVIEW:P4_SMS_SELECTION',
+      );
+      expect(await getConsent(fixture)).toBeNull();
+      const eventCounts = await prisma.$queryRaw<Array<{ count: bigint }>>`
+        SELECT COUNT(*) AS "count"
+        FROM "CustomerNotificationPreferenceEvent"
+        WHERE "tenantId" = ${fixture.tenantId} AND "customerId" = ${fixture.customerId}
+      `;
+      expect(Number(eventCounts[0]?.count ?? 0)).toBe(1);
     });
 
     it('records initial WhatsApp choice, independent fallback, evidence provenance and no dispatch rows', async () => {

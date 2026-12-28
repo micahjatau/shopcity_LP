@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from '../../database/prisma.module';
 import { NotificationSubmissionService } from './notification-submission.service';
 import { TransactionalProducerRoutingService } from './transactional-producer-routing.service';
@@ -7,16 +8,18 @@ import {
   CustomerNotificationPreferenceService,
   RejectUnconfiguredCustomerAuthorizationEvidenceVerifier,
 } from './customer-notification-preference.service';
+import { SyntheticPreviewCustomerEvidenceService } from './synthetic-preview-customer-evidence';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [ConfigModule, PrismaModule],
   providers: [
     NotificationSubmissionService,
     TransactionalProducerRoutingService,
     RejectUnconfiguredCustomerAuthorizationEvidenceVerifier,
+    SyntheticPreviewCustomerEvidenceService,
     {
       provide: CUSTOMER_AUTHORIZATION_EVIDENCE_VERIFIER,
-      useExisting: RejectUnconfiguredCustomerAuthorizationEvidenceVerifier,
+      useExisting: SyntheticPreviewCustomerEvidenceService,
     },
     CustomerNotificationPreferenceService,
   ],
@@ -24,6 +27,7 @@ import {
     NotificationSubmissionService,
     TransactionalProducerRoutingService,
     CustomerNotificationPreferenceService,
+    SyntheticPreviewCustomerEvidenceService,
   ],
 })
 export class NotificationDomainModule {}

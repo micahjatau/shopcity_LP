@@ -11,24 +11,22 @@ const choices: ReadonlyArray<{
   {
     value: 'SMS',
     label: 'SMS',
-    description: 'Use SMS for transactional notifications.',
+    description: 'Use text messages for account updates.',
   },
   {
     value: 'WHATSAPP',
     label: 'WhatsApp',
-    description:
-      'Requires separate customer consent and current eligibility; this choice is not consent.',
+    description: 'Only choose WhatsApp after the customer agrees separately.',
   },
   {
     value: 'EMAIL',
     label: 'Email',
-    description:
-      'Preference only for a future channel. No email notifications are sent.',
+    description: 'Saved for a future service. Email messages are not sent.',
   },
   {
     value: 'NONE',
     label: 'None',
-    description: 'Choose no transactional notification channel.',
+    description: 'No notification channel.',
   },
 ];
 

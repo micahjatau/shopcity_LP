@@ -155,6 +155,38 @@ describe('envValidationSchema', () => {
     });
   });
 
+  it('keeps synthetic Preview evidence disabled by default and validates its configuration shape', () => {
+    expect(envValidationSchema.validate({}).value).toMatchObject({
+      SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: false,
+    });
+    const valid = envValidationSchema.validate({
+      SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: 'true',
+      SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID:
+        '00000000-0000-4000-8000-000000000001',
+      SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_REF: 'authorized-preview-branch',
+      SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_SHA: 'a'.repeat(40),
+    });
+    expect(valid.error).toBeUndefined();
+    expect(valid.value).toMatchObject({
+      SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: true,
+    });
+    expect(
+      envValidationSchema.validate({
+        SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: 'maybe',
+      }).error,
+    ).toBeDefined();
+    expect(
+      envValidationSchema.validate({
+        SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID: 'not-a-uuid',
+      }).error,
+    ).toBeDefined();
+    expect(
+      envValidationSchema.validate({
+        SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_SHA: 'bad-sha',
+      }).error,
+    ).toBeDefined();
+  });
+
   it('keeps WhatsApp disabled by default and requires bounded runtime controls when enabled', () => {
     const defaults = envValidationSchema.validate({});
     expect(defaults.error).toBeUndefined();

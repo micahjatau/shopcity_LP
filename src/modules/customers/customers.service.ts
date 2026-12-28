@@ -934,7 +934,9 @@ export class CustomersService {
         actor,
         customerId,
       );
-    const preferenceCaptureAvailable = this.isCustomerPreferenceCaptureReady();
+    const tenantId = actor.user.tenantId;
+    const preferenceCaptureAvailable =
+      this.isCustomerPreferenceCaptureReady(tenantId);
     return {
       preference: preferences.preference,
       whatsappConsent: preferences.whatsappConsent,
@@ -942,12 +944,15 @@ export class CustomersService {
         preferences.whatsappConsent.status === 'ACTIVE' &&
         preferences.whatsappConsent.authorized === true &&
         typeof preferences.whatsappConsent.currentEventId === 'string' &&
-        this.isWhatsAppWithdrawalCaptureReady(),
+        this.isWhatsAppWithdrawalCaptureReady(tenantId),
       customerPreferenceCaptureAvailable: preferenceCaptureAvailable,
       existingCustomerEnrollmentAvailable:
         preferenceCaptureAvailable && !preferences.preference?.currentEventId,
       whatsappReenrollmentAvailable:
         preferenceCaptureAvailable &&
+        this.customerPreferenceEvidenceCapture?.isWhatsAppReenrollmentReady?.(
+          tenantId,
+        ) === true &&
         ['WITHDRAWN', 'SUPERSEDED'].includes(
           preferences.whatsappConsent.status,
         ) &&
@@ -976,7 +981,7 @@ export class CustomersService {
         reconciliationRequiredCount: 0,
       };
     }
-    const capture = this.requireCustomerPreferenceCapture();
+    const capture = this.requireCustomerPreferenceCapture(actor.user.tenantId);
     const evidence = await capture.capturePreferenceEvidence({
       authContext: actor,
       customerId,
@@ -1002,7 +1007,7 @@ export class CustomersService {
     expectedCurrentEventId: string | null,
     choice: CustomerNotificationChoice,
   ): Promise<PreferenceOperationResult> {
-    const capture = this.requireCustomerPreferenceCapture();
+    const capture = this.requireCustomerPreferenceCapture(actor.user.tenantId);
     const preferenceService = this.requireNotificationPreferenceService();
     const current = await preferenceService.getNotificationPreferences(
       actor,
@@ -1044,7 +1049,7 @@ export class CustomersService {
     customerId: string,
     expectedCurrentEventId: string,
   ): Promise<PreferenceOperationResult> {
-    const capture = this.requireCustomerPreferenceCapture();
+    const capture = this.requireCustomerPreferenceCapture(actor.user.tenantId);
     const preferenceService = this.requireNotificationPreferenceService();
     const current = await preferenceService.getNotificationPreferences(
       actor,
@@ -1101,7 +1106,10 @@ export class CustomersService {
       );
     }
     const evidenceCapture = this.whatsappWithdrawalEvidenceCapture;
-    if (!this.isWhatsAppWithdrawalCaptureReady() || !evidenceCapture) {
+    if (
+      !this.isWhatsAppWithdrawalCaptureReady(actor.user.tenantId) ||
+      !evidenceCapture
+    ) {
       throw new ServiceUnavailableException(
         'WhatsApp withdrawal evidence capture is unavailable',
       );
@@ -1124,7 +1132,7 @@ export class CustomersService {
     );
   }
 
-  registrationNotificationCaptureStatus(): {
+  registrationNotificationCaptureStatus(tenantId?: string): {
     registrationNotificationCaptureAvailable: boolean;
   } {
     return {
@@ -1132,7 +1140,8 @@ export class CustomersService {
         this.configService?.get<boolean>(
           'P4B_STAFF_REGISTRATION_CAPTURE_ENABLED',
         ) === true &&
-        this.registrationNotificationEvidenceCapture?.isReady() === true &&
+        this.registrationNotificationEvidenceCapture?.isReady(tenantId) ===
+          true &&
         this.notificationPreferenceService !== undefined,
     };
   }
@@ -1146,8 +1155,10 @@ export class CustomersService {
     return this.notificationPreferenceService;
   }
 
-  private requireCustomerPreferenceCapture(): CustomerNotificationPreferenceEvidenceCapture {
-    if (!this.isCustomerPreferenceCaptureReady()) {
+  private requireCustomerPreferenceCapture(
+    tenantId?: string,
+  ): CustomerNotificationPreferenceEvidenceCapture {
+    if (!this.isCustomerPreferenceCaptureReady(tenantId)) {
       throw new ServiceUnavailableException(
         'Customer preference evidence capture is unavailable',
       );
@@ -1155,13 +1166,13 @@ export class CustomersService {
     return this.customerPreferenceEvidenceCapture!;
   }
 
-  private isCustomerPreferenceCaptureReady(): boolean {
+  private isCustomerPreferenceCaptureReady(tenantId?: string): boolean {
     try {
       return (
         this.configService?.get<boolean>(
           'P4D_STAFF_CUSTOMER_PREFERENCE_CAPTURE_ENABLED',
         ) === true &&
-        this.customerPreferenceEvidenceCapture?.isReady() === true &&
+        this.customerPreferenceEvidenceCapture?.isReady(tenantId) === true &&
         this.notificationPreferenceService !== undefined
       );
     } catch {
@@ -1169,9 +1180,9 @@ export class CustomersService {
     }
   }
 
-  private isWhatsAppWithdrawalCaptureReady(): boolean {
+  private isWhatsAppWithdrawalCaptureReady(tenantId?: string): boolean {
     try {
-      return this.whatsappWithdrawalEvidenceCapture?.isReady() === true;
+      return this.whatsappWithdrawalEvidenceCapture?.isReady(tenantId) === true;
     } catch {
       return false;
     }
@@ -1219,7 +1230,7 @@ export class CustomersService {
     }
     if (data.notificationRegistration) {
       if (
-        !this.registrationNotificationCaptureStatus()
+        !this.registrationNotificationCaptureStatus(tenantId)
           .registrationNotificationCaptureAvailable
       ) {
         throw new ServiceUnavailableException(
@@ -1341,7 +1352,10 @@ export class CustomersService {
         const evidenceCapture = this.registrationNotificationEvidenceCapture;
         const notificationPreferenceService =
           this.notificationPreferenceService;
-        if (!evidenceCapture?.isReady() || !notificationPreferenceService) {
+        if (
+          !evidenceCapture?.isReady(tenantId) ||
+          !notificationPreferenceService
+        ) {
           throw new ServiceUnavailableException(
             'Customer notification preference capture is unavailable',
           );

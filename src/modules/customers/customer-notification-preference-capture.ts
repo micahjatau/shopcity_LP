@@ -31,10 +31,11 @@ export interface CustomerWhatsAppReenrollmentCaptureRequest {
 /**
  * Server-owned P4-D evidence boundary. Callers supply only selection intent and
  * current pointers; they cannot supply evidence references or trust claims.
- * Production stays reject-by-default until the evidence process is approved.
+ * Real-customer capture stays reject-by-default until the evidence process is approved. A separately gated synthetic Preview adapter is permitted only for one exact disposable test tenant.
  */
 export interface CustomerNotificationPreferenceEvidenceCapture {
-  isReady(): boolean;
+  isReady(tenantId?: string): boolean;
+  isWhatsAppReenrollmentReady?(tenantId?: string): boolean;
   capturePreferenceEvidence(
     request: CustomerNotificationPreferenceCaptureRequest,
   ): Promise<CapturedNotificationPreferenceEvidence>;
@@ -46,6 +47,10 @@ export interface CustomerNotificationPreferenceEvidenceCapture {
 @Injectable()
 export class RejectUnconfiguredCustomerNotificationPreferenceEvidenceCapture implements CustomerNotificationPreferenceEvidenceCapture {
   isReady(): boolean {
+    return false;
+  }
+
+  isWhatsAppReenrollmentReady(): boolean {
     return false;
   }
 

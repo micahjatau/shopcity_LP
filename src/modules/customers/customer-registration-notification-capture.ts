@@ -35,11 +35,12 @@ export interface CustomerRegistrationEvidenceCaptureRequest {
  * It must return opaque references for P4-A to verify; it is never driven by
  * client-supplied evidence IDs or trust assertions. Because this runs inside
  * the caller's database transaction, implementations must not make provider or
- * other external network calls here. The production implementation remains
- * reject-by-default; synthetic adapters belong only in test code.
+ * other external network calls here. Real-customer capture remains
+ * reject-by-default; the only runtime exception is the separately gated
+ * synthetic Preview adapter for one exact disposable test tenant.
  */
 export interface CustomerRegistrationNotificationEvidenceCapture {
-  isReady(): boolean;
+  isReady(tenantId?: string): boolean;
   capture(
     request: CustomerRegistrationEvidenceCaptureRequest,
   ): Promise<InitialNotificationRegistration>;

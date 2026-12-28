@@ -5,18 +5,13 @@ import { NotificationDomainModule } from '../../common/notifications/notificatio
 import { AuditModule } from '../audit/audit.module';
 import { CustomersController } from './customers.controller';
 import { CustomersService } from './customers.service';
-import {
-  CUSTOMER_REGISTRATION_NOTIFICATION_CAPTURE,
-  RejectUnconfiguredCustomerRegistrationEvidenceCapture,
-} from './customer-registration-notification-capture';
+import { CUSTOMER_REGISTRATION_NOTIFICATION_CAPTURE } from './customer-registration-notification-capture';
 import {
   CUSTOMER_WHATSAPP_WITHDRAWAL_EVIDENCE_CAPTURE,
   RejectUnconfiguredCustomerWhatsAppWithdrawalEvidenceCapture,
 } from './customer-whatsapp-withdrawal-capture';
-import {
-  CUSTOMER_NOTIFICATION_PREFERENCE_CAPTURE,
-  RejectUnconfiguredCustomerNotificationPreferenceEvidenceCapture,
-} from './customer-notification-preference-capture';
+import { CUSTOMER_NOTIFICATION_PREFERENCE_CAPTURE } from './customer-notification-preference-capture';
+import { PreviewSyntheticCustomerEvidenceCapture } from './preview-synthetic-customer-evidence.capture';
 
 @Module({
   imports: [
@@ -28,12 +23,11 @@ import {
   controllers: [CustomersController],
   providers: [
     CustomersService,
-    RejectUnconfiguredCustomerRegistrationEvidenceCapture,
+    PreviewSyntheticCustomerEvidenceCapture,
     RejectUnconfiguredCustomerWhatsAppWithdrawalEvidenceCapture,
-    RejectUnconfiguredCustomerNotificationPreferenceEvidenceCapture,
     {
       provide: CUSTOMER_REGISTRATION_NOTIFICATION_CAPTURE,
-      useExisting: RejectUnconfiguredCustomerRegistrationEvidenceCapture,
+      useExisting: PreviewSyntheticCustomerEvidenceCapture,
     },
     {
       provide: CUSTOMER_WHATSAPP_WITHDRAWAL_EVIDENCE_CAPTURE,
@@ -41,8 +35,7 @@ import {
     },
     {
       provide: CUSTOMER_NOTIFICATION_PREFERENCE_CAPTURE,
-      useExisting:
-        RejectUnconfiguredCustomerNotificationPreferenceEvidenceCapture,
+      useExisting: PreviewSyntheticCustomerEvidenceCapture,
     },
   ],
   exports: [CustomersService],

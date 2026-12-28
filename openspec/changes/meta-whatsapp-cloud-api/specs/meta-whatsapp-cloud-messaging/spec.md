@@ -1114,3 +1114,76 @@ Missing, malformed, ambiguous, or invalid secret configuration MUST resolve to n
 - **THEN** the provider returns confirmed local non-submission before resolving an access token
 - **AND** no Meta HTTP request is made
 - **AND** no configuration or secret-resolution result can override this Preview denial
+
+### Requirement: WA-27 Limit synthetic customer-evidence capture to one attested Preview tenant
+
+The system MUST permit synthetic customer-notification evidence only in the exact owner-authorized Preview deployment and one exact synthetic tenant. The path MUST fail closed unless a separate explicit enable gate, exact Vercel Preview environment markers, exact configured commit-ref and commit-SHA matches, and the effective Preview database project identity are all verified. Production, local, unknown or mismatched contexts MUST reject capture and verification. Existing P4-B/P4-D feature gates remain independently required.
+
+Synthetic references MUST be server-minted, short-lived, authenticated, and bound to the exact action, decision, tenant, customer, purpose, notification type, recipient binding and issue time. References MUST NOT be accepted from or returned to the client. The serializable P4-A evidence-reuse check MUST provide atomic single-use semantics. Synthetic verification MUST report `SYNTHETIC_PREVIEW`, `SYSTEM`, and `directCustomerEvidence=false`. The P4 service MUST accept synthetic evidence only through the gated verifier and only for SMS, email, or decline-preference actions. Persisted synthetic preference `source` values MUST be prefixed `SYNTHETIC_PREVIEW:` in the existing text field, exposed through the existing profile API source field, and shown as an accessible persistent UI marker even after capture is unavailable; the HMAC reference MUST remain server-side and MUST NOT be returned to the client. The synthetic Preview capture adapter and issuer MUST NOT mint references for WhatsApp consent, withdrawal, re-enrolment, or SMS-fallback actions, and MUST refuse those actions before recipient lookup. The P4 service MUST independently reject them before any write because current consent constraints allow SYSTEM attribution only for non-authorized supersession; no schema migration is authorized in this amendment. Synthetic consent MUST NOT authorize P6 submission. The UI MUST display an accessible, persistent test-only warning whenever this adapter is available. The feature MUST NOT send provider messages, activate F11/schedulers, process real-customer evidence, or alter Production.
+
+#### Scenario: All Preview guards match for the allowlisted tenant
+
+- **WHEN** the server verifies the explicit synthetic-capture gate, all exact Vercel Preview markers, configured commit-ref and commit-SHA, the known Preview database project, the single configured synthetic tenant, and the relevant P4 feature flag
+- **AND** an authenticated staff action occurs within that tenant
+- **THEN** the server may mint short-lived synthetic evidence bound to that exact operation
+- **AND** the preference service records only supported channel/decline choices with `captureMethod=SYSTEM` evidence and no real-customer consent claim
+- **AND** the evidence reference is consumed once within the existing database transaction and is never exposed to the client
+
+#### Scenario: Environment, deployment, database, or tenant attestation is absent or mismatched
+
+- **WHEN** any required marker/allowlist is missing, invalid, inconsistent, local, Production, or points to a different branch/SHA/database/tenant
+- **THEN** capture readiness is false and all capture/verification operations fail closed
+- **AND** no customer preference, consent, fallback, or notification event is written
+
+#### Scenario: Synthetic consent reaches a dispatch authorization boundary
+
+- **WHEN** SYSTEM/non-direct consent reaches P6 final submission authorization
+- **THEN** P6 rejects it as non-customer evidence
+- **AND** no provider request or outbox dispatch is started
+
+#### Scenario: Staff uses the synthetic Preview interface
+
+- **WHEN** synthetic evidence capture is available in registration or customer-preference/withdrawal/re-enrollment UI
+- **THEN** the interface displays a persistent accessible disclosure that records are disposable test data, the flow does not capture valid real-customer consent, and no messaging is sent
+- **AND** server-side exact-tenant checks remain authoritative regardless of UI state
+
+#### Scenario: Preview provider or scheduler remains disabled
+
+- **WHEN** synthetic customer evidence is enabled for an authorized test window
+- **THEN** `WHATSAPP_ENABLED` remains false, tenant dispatch controls remain disabled, and F11/scheduler/queue jobs remain inactive
+- **AND** no Meta/provider request, external callback, real recipient, backfill, Production change or paid resource provisioning occurs
+
+### Requirement: WA-28 Keep synthetic preference acceptance separate from customer consent
+
+The system MUST retain the SMS, WhatsApp, Email, and None radio choices while treating synthetic Preview evidence as preference testing only. Synthetic preference persistence MUST be limited to SMS, Email, and None, retain `SYNTHETIC_PREVIEW:` provenance, and be verifiable by tenant-scoped read-back. Repeated existing-customer enrollment MUST not create duplicate evidence. Synthetic evidence MUST NOT create or reactivate WhatsApp consent, authorize SMS fallback, or authorize P6 submission. Staff-recorded withdrawal MUST fail closed until an approved customer-attributable evidence and persistence contract is available. Hosted Preview use MUST remain behind exact-SHA CI, deployment, database, tenant, recovery, isolation, protection, and schema-drift gates; provider dispatch and schedulers remain disabled.
+
+#### Scenario: Synthetic SMS, Email, or None preference is saved
+
+- **WHEN** an authorized synthetic Preview staff action selects SMS, Email, or None for the allowlisted disposable customer
+- **THEN** the preference is persisted with the `SYNTHETIC_PREVIEW:` source marker and no valid-consent claim
+- **AND** a tenant-scoped read-back returns the same choice and provenance
+- **AND** no provider request or scheduler action occurs
+
+#### Scenario: Synthetic WhatsApp choice does not create consent
+
+- **WHEN** a synthetic Preview user selects WhatsApp or requests WhatsApp consent without genuine customer-attributable evidence
+- **THEN** the service rejects the operation before preference or consent writes
+- **AND** no consent, fallback authorization, P6 authorization, or provider request is created
+
+#### Scenario: Existing-customer enrollment is repeated
+
+- **WHEN** the same existing-customer enrollment is submitted again after its first successful synthetic preference write
+- **THEN** the existing evidence-reuse/atomicity rules prevent duplicate preference evidence
+- **AND** the persisted preference remains tenant/customer scoped
+
+#### Scenario: Staff withdrawal lacks approved customer evidence
+
+- **WHEN** staff attempts to withdraw WhatsApp consent through the synthetic Preview adapter without an approved customer-attributable evidence source
+- **THEN** the operation fails closed before any consent-state write
+- **AND** the UI reports that withdrawal was not recorded
+
+#### Scenario: Preview release gates are incomplete
+
+- **WHEN** hosted CI for the exact SHA, owner attestation of the deployed Preview database and synthetic tenant, recovery/isolation evidence, protection, or schema-drift disposition is missing
+- **THEN** no Preview deployment or hosted acceptance is claimed
+- **AND** Production, provider sends, scheduler activation, and pending outbox work remain unchanged
