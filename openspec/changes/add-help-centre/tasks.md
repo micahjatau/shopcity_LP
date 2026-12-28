@@ -23,5 +23,5 @@
 - [x] Add exhaustive guide/role direct-URL tests, search coverage for structured blocks, and regression coverage for role-scoped related navigation.
 - [x] Update the workflow audit with per-guide evidence, validation results, and remaining external/API verification limits.
 - [x] Run the relevant web tests, typecheck, lint, formatting, production build, and desktop/mobile browser checks.
-- [ ] Verify the existing Preview deployment state and document any SSO limits; do not alter environment, authentication, or deployment settings.
-- [ ] Inspect and commit only verified Help Centre/OpenSpec changes on the existing optimization branch, then push without merging to master or deploying production.
+- [x] Verify the existing Preview deployment state, record the SSO limitation and API runtime failure, and leave environment/auth/deployment settings unchanged.
+- [x] Inspect and commit only verified Help Centre/OpenSpec changes on the existing optimization branch, then push without merging to master or deploying production.
