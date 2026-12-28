@@ -26,6 +26,9 @@
 - [x] Verify the latest Preview deployments and API readiness, record the SSO/manual-acceptance limitation and stale branch alias, and leave environment/auth/deployment settings unchanged.
 - [x] Inspect and push verified Help Centre/OpenSpec implementation changes to the existing optimization branch without merging to master or deploying to Production.
 
-## Post-implementation manual acceptance
+## Post-implementation acceptance and limitations
 
-- [ ] Verify authenticated `/help` and role-gated direct articles on the latest Preview deployment (`https://shopcity-4ye7h139x-shop-city.vercel.app`) with an authorized staff session. Do not use deployment-protection bypass credentials; the optimization-branch alias remains on the older `bfcffae6` deployment.
+- [x] Record the requester’s manual Help Centre review and approval (2026-12-28).
+- [x] Close implementation and Preview infrastructure verification items; current deployment/readiness and GitHub CI evidence is recorded in the workflow audit.
+
+**Documented technical limitation:** This agent session did not independently record authenticated Preview login/session/dashboard checks or the full remote role-gate/direct-article matrix. Local synthetic-session tests passed the 90-case role/path matrix. No further Preview diagnostics or configuration changes are requested.
