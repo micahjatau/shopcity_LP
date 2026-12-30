@@ -1,0 +1,40 @@
+name: Generate patched Next.js 15.5 lockfile
+
+on:
+  push:
+    branches:
+      - integration/synthetic-preview-p4f-20261228
+    paths:
+      - .github/workflows/generate-next-lockfile.yml
+
+permissions:
+  contents: read
+
+jobs:
+  update-lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Pin compatible Next.js 15.5 patch releases
+        run: npm --prefix apps/web pkg set "dependencies.next=^15.5.31" "devDependencies.eslint-config-next=^15.5.31"
+      - name: Regenerate only the web lockfile on the hosted runner
+        run: npm --prefix apps/web install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Verify the resolved patch and production audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e 'const p=require("./apps/web/package-lock.json");const v=p.packages?.["node_modules/next"]?.version;const e=p.packages?.["node_modules/eslint-config-next"]?.version;console.log(JSON.stringify({next:v,eslintConfigNext:e}));if(!v||!/^15\.5\.(?:3[1-9]|[4-9][0-9]|[1-9][0-9]{2,})$/.test(v))process.exit(1);if(e!==v)process.exit(1)'
+          npm --prefix apps/web audit --omit=dev --json --registry=https://registry.npmjs.org > "$RUNNER_TEMP/web-production-audit.json" || true
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/web-production-audit.json");const v=a.vulnerabilities||{};const critical=Object.entries(v).filter(([,x])=>x.severity==="critical").map(([name])=>name);const next=v.next;console.log(JSON.stringify({production:a.metadata?.vulnerabilities,critical, nextCritical:next?.severity==="critical"}));if(next?.severity==="critical")process.exit(1)'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: next-15-5-patched-lockfile
+          path: |
+            apps/web/package.json
+            apps/web/package-lock.json
+          if-no-files-found: error
