@@ -529,3 +529,16 @@ The owner requests integration of the guarded P4-F synthetic preference flow on 
 - [ ] Deploy only the exact CI-green SHA through the protected Preview workflow after every gate passes. Keep providers and all seven schedulers disabled and do not replay pending SMS outbox work.
 - [ ] After secure owner authentication, verify preference loading, radio selection, persistence/read-back and one-time existing-customer enrollment using synthetic identities only; do not claim withdrawal acceptance until its evidence contract is approved and implemented.
 - [x] Preserve the current fail-closed boundaries: no synthetic WhatsApp consent/withdrawal/re-enrollment/fallback, no P6 authorization, no provider send, no scheduler activation, no `db push`, and no Production operation.
+
+### 2026-12-30 owner-authorized legacy tenant exception and schema-drift deferral
+
+The owner confirmed that the existing Preview tenant `00000000-0000-0000-0000-000000000001` is the designated synthetic test tenant. The exact-ID exception applies only to `SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID` and the synthetic Preview evidence guard; all Preview, branch, candidate-SHA, effective database-project, authenticated actor-tenant, P4B, and P4D checks remain required. Normal UUID validation and evidence/customer identifiers remain unchanged.
+
+The owner approved deferring the already-recorded non-empty Prisma schema diff for this synthetic preference acceptance. The drift remains unresolved and is not represented as schema equivalence. No migration replay, DDL, `db push`, destructive seed, or provisioning operation is authorized or required.
+
+- [x] Implement and unit-test the exact legacy-tenant exception while preserving all synthetic, tenant, branch, SHA, database, provider, and scheduler guards.
+- [x] Record the approved schema-drift deferral without changing database schema or migration history.
+- [ ] Run regression tests and full hosted CI on the new exact SHA.
+- [ ] Verify Preview Redis isolation without exposing credential values.
+- [ ] Integrate the validated commit into the Optimization branch and deploy that exact SHA to Preview.
+- [ ] Hand off the protected Preview acceptance URL for owner-run authenticated UI acceptance; do not make preference writes in this session.

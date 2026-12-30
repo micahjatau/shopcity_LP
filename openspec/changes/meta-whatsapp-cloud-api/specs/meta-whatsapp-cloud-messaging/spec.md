@@ -1117,7 +1117,7 @@ Missing, malformed, ambiguous, or invalid secret configuration MUST resolve to n
 
 ### Requirement: WA-27 Limit synthetic customer-evidence capture to one attested Preview tenant
 
-The system MUST permit synthetic customer-notification evidence only in the exact owner-authorized Preview deployment and one exact synthetic tenant. The path MUST fail closed unless a separate explicit enable gate, exact Vercel Preview environment markers, exact configured commit-ref and commit-SHA matches, and the effective Preview database project identity are all verified. Production, local, unknown or mismatched contexts MUST reject capture and verification. Existing P4-B/P4-D feature gates remain independently required.
+The system MUST permit synthetic customer-notification evidence only in the exact owner-authorized Preview deployment and one exact synthetic tenant. The path MUST fail closed unless a separate explicit enable gate, exact Vercel Preview environment markers, exact configured commit-ref and commit-SHA matches, and the effective Preview database project identity are all verified. Production, local, unknown or mismatched contexts MUST reject capture and verification. Existing P4-B/P4-D feature gates remain independently required. Tenant-ID validation MUST accept normal RFC UUIDs and only the exact legacy Preview fixture `00000000-0000-0000-0000-000000000001`; this exception MUST be confined to this synthetic Preview tenant allowlist and MUST NOT relax other UUID validation.
 
 Synthetic references MUST be server-minted, short-lived, authenticated, and bound to the exact action, decision, tenant, customer, purpose, notification type, recipient binding and issue time. References MUST NOT be accepted from or returned to the client. The serializable P4-A evidence-reuse check MUST provide atomic single-use semantics. Synthetic verification MUST report `SYNTHETIC_PREVIEW`, `SYSTEM`, and `directCustomerEvidence=false`. The P4 service MUST accept synthetic evidence only through the gated verifier and only for SMS, email, or decline-preference actions. Persisted synthetic preference `source` values MUST be prefixed `SYNTHETIC_PREVIEW:` in the existing text field, exposed through the existing profile API source field, and shown as an accessible persistent UI marker even after capture is unavailable; the HMAC reference MUST remain server-side and MUST NOT be returned to the client. The synthetic Preview capture adapter and issuer MUST NOT mint references for WhatsApp consent, withdrawal, re-enrolment, or SMS-fallback actions, and MUST refuse those actions before recipient lookup. The P4 service MUST independently reject them before any write because current consent constraints allow SYSTEM attribution only for non-authorized supersession; no schema migration is authorized in this amendment. Synthetic consent MUST NOT authorize P6 submission. The UI MUST display an accessible, persistent test-only warning whenever this adapter is available. The feature MUST NOT send provider messages, activate F11/schedulers, process real-customer evidence, or alter Production.
 
@@ -1128,6 +1128,13 @@ Synthetic references MUST be server-minted, short-lived, authenticated, and boun
 - **THEN** the server may mint short-lived synthetic evidence bound to that exact operation
 - **AND** the preference service records only supported channel/decline choices with `captureMethod=SYSTEM` evidence and no real-customer consent claim
 - **AND** the evidence reference is consumed once within the existing database transaction and is never exposed to the client
+
+#### Scenario: Exact legacy Preview tenant ID is the only UUID-format exception
+
+- **WHEN** the configured tenant ID is exactly `00000000-0000-0000-0000-000000000001` and every existing Preview, branch, SHA, database, feature-flag, and actor-tenant check passes
+- **THEN** the synthetic Preview adapter may report ready for that exact tenant
+- **AND** other non-RFC UUID tenant IDs remain rejected
+- **AND** evidence-reference, customer-ID, authentication, and non-synthetic UUID validation remain unchanged
 
 #### Scenario: Environment, deployment, database, or tenant attestation is absent or mismatched
 
@@ -1155,7 +1162,7 @@ Synthetic references MUST be server-minted, short-lived, authenticated, and boun
 
 ### Requirement: WA-28 Keep synthetic preference acceptance separate from customer consent
 
-The system MUST retain the SMS, WhatsApp, Email, and None radio choices while treating synthetic Preview evidence as preference testing only. Synthetic preference persistence MUST be limited to SMS, Email, and None, retain `SYNTHETIC_PREVIEW:` provenance, and be verifiable by tenant-scoped read-back. Repeated existing-customer enrollment MUST not create duplicate evidence. Synthetic evidence MUST NOT create or reactivate WhatsApp consent, authorize SMS fallback, or authorize P6 submission. Staff-recorded withdrawal MUST fail closed until an approved customer-attributable evidence and persistence contract is available. Hosted Preview use MUST remain behind exact-SHA CI, deployment, database, tenant, recovery, isolation, protection, and schema-drift gates; provider dispatch and schedulers remain disabled.
+The system MUST retain the SMS, WhatsApp, Email, and None radio choices while treating synthetic Preview evidence as preference testing only. Synthetic preference persistence MUST be limited to SMS, Email, and None, retain `SYNTHETIC_PREVIEW:` provenance, and be verifiable by tenant-scoped read-back. Repeated existing-customer enrollment MUST not create duplicate evidence. Synthetic evidence MUST NOT create or reactivate WhatsApp consent, authorize SMS fallback, or authorize P6 submission. Staff-recorded withdrawal MUST fail closed until an approved customer-attributable evidence and persistence contract is available. Hosted Preview use MUST remain behind exact-SHA CI, deployment, database, tenant, recovery, isolation, protection, and schema-drift disposition gates; an owner-approved deferral MUST be recorded without claiming schema equivalence or authorizing DDL; provider dispatch and schedulers remain disabled.
 
 #### Scenario: Synthetic SMS, Email, or None preference is saved
 

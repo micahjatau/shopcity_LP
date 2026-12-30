@@ -9,6 +9,7 @@ import {
   type CustomerEvidenceDecision,
   type VerifiedCustomerAuthorizationEvidence,
 } from './customer-notification-preference.service';
+import { isAllowedSyntheticPreviewTenantId } from './synthetic-preview-tenant-id';
 
 export const PREVIEW_DATABASE_PROJECT_REF = 'nmuedccamqacgszvosvm';
 export const SYNTHETIC_PREVIEW_EVIDENCE_TTL_MS = 60_000;
@@ -75,7 +76,7 @@ export class SyntheticPreviewCustomerEvidenceService implements CustomerAuthoriz
 
       return (
         typeof tenantId === 'string' &&
-        UUID_PATTERN.test(tenantId) &&
+        isAllowedSyntheticPreviewTenantId(tenantId) &&
         configuredTenantId === tenantId &&
         typeof commitRef === 'string' &&
         commitRef.length > 0 &&

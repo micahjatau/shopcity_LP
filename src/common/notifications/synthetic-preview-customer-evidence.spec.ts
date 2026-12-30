@@ -7,6 +7,7 @@ import {
 } from './synthetic-preview-customer-evidence';
 
 const tenantId = '00000000-0000-4000-8000-000000000001';
+const legacyTenantId = '00000000-0000-0000-0000-000000000001';
 const customerId = '00000000-0000-4000-8000-000000000002';
 const phone = '+2348012345678';
 const commitSha = 'a'.repeat(40);
@@ -45,6 +46,52 @@ describe('SyntheticPreviewCustomerEvidenceService', () => {
     expect(service.isReady(tenantId)).toBe(true);
     expect(service.isReady('00000000-0000-4000-8000-000000000003')).toBe(false);
     expect(service.isReady()).toBe(false);
+  });
+
+  it('allows only the exact legacy Preview tenant under the full attestation', async () => {
+    const environment = previewEnvironment({
+      SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID: legacyTenantId,
+    });
+    const service = serviceFor(environment);
+
+    expect(service.isReady(legacyTenantId)).toBe(true);
+    expect(service.isReady(tenantId)).toBe(false);
+    expect(service.isReady('00000000-0000-0000-0000-000000000002')).toBe(false);
+    expect(
+      serviceFor({
+        ...environment,
+        VERCEL_GIT_COMMIT_REF: 'other-branch',
+      }).isReady(legacyTenantId),
+    ).toBe(false);
+    expect(
+      serviceFor({
+        ...environment,
+        VERCEL_GIT_COMMIT_SHA: 'b'.repeat(40),
+      }).isReady(legacyTenantId),
+    ).toBe(false);
+    expect(
+      serviceFor({
+        ...environment,
+        DATABASE_URL: 'postgresql://postgres:pw@127.0.0.1:5432/postgres',
+      }).isReady(legacyTenantId),
+    ).toBe(false);
+
+    const claims = {
+      action: 'SELECT_SMS' as const,
+      decision: 'AFFIRM' as const,
+      tenantId: legacyTenantId,
+      customerId,
+      purpose: 'TRANSACTIONAL_NOTIFICATIONS' as const,
+      recipientPhoneE164: phone,
+    };
+    const reference = service.issue(claims);
+    await expect(
+      service.verify({ ...claims, reference }),
+    ).resolves.toMatchObject({
+      evidenceMode: 'SYNTHETIC_PREVIEW',
+      directCustomerEvidence: false,
+      tenantId: legacyTenantId,
+    });
   });
 
   it.each([

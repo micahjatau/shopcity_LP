@@ -172,6 +172,18 @@ describe('envValidationSchema', () => {
     });
     expect(
       envValidationSchema.validate({
+        SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID:
+          '00000000-0000-0000-0000-000000000001',
+      }).error,
+    ).toBeUndefined();
+    expect(
+      envValidationSchema.validate({
+        SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID:
+          '00000000-0000-0000-0000-000000000002',
+      }).error,
+    ).toBeDefined();
+    expect(
+      envValidationSchema.validate({
         SHOPCITY_PREVIEW_SYNTHETIC_EVIDENCE_ENABLED: 'maybe',
       }).error,
     ).toBeDefined();

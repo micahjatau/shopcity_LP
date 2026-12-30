@@ -4,6 +4,7 @@ import {
   isValidTailscaleHttpsOrigin,
 } from './local-cashier-test-session';
 import { isBffSecretValid } from '../common/auth/bff-identity';
+import { isAllowedSyntheticPreviewTenantId } from '../common/notifications/synthetic-preview-tenant-id';
 
 const isTest = process.env.NODE_ENV === 'test';
 
@@ -348,9 +349,13 @@ export const envValidationSchema = Joi.object({
     .falsy('false')
     .default(false),
   SHOPCITY_PREVIEW_SYNTHETIC_TENANT_ID: Joi.string()
-    .pattern(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    )
+    .custom((value: unknown, helpers) => {
+      if (!isAllowedSyntheticPreviewTenantId(value)) {
+        return helpers.error('string.pattern.base');
+      }
+
+      return value;
+    })
     .optional(),
   SHOPCITY_PREVIEW_SYNTHETIC_ALLOWED_GIT_REF: Joi.string()
     .trim()
