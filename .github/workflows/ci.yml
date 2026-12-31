@@ -177,19 +177,23 @@ jobs:
             --env POSTGRES_USER=postgres \
             --env "POSTGRES_PASSWORD=${db_password}" \
             --env POSTGRES_DB=shopcity_p7 \
-            public.ecr.aws/supabase/postgres:17.6.1.147
+            postgres:17.6
 
           ready=false
           for attempt in $(seq 1 60); do
-            if docker exec "${container}" pg_isready -U postgres -d shopcity_p7 >/dev/null 2>&1; then
+            if docker exec "${container}" pg_isready -h 172.30.253.2 -U postgres -d shopcity_p7 >/dev/null 2>&1; then
               ready=true
               break
             fi
             sleep 2
           done
-          test "${ready}" = true
+          if [ "${ready}" != true ]; then
+            echo 'P7 PostgreSQL did not become ready; container diagnostics follow.' >&2
+            docker logs "${container}" >&2 || true
+            exit 1
+          fi
 
-          version="$(docker exec -e "PGPASSWORD=${db_password}" "${container}" psql -U postgres -d shopcity_p7 -Atqc 'SHOW server_version')"
+          version="$(docker exec -e "PGPASSWORD=${db_password}" "${container}" psql -h 172.30.253.2 -U postgres -d shopcity_p7 -Atqc 'SHOW server_version')"
           case "${version}" in
             17.6*) ;;
             *) echo "Expected PostgreSQL 17.6, got ${version}" >&2; exit 1 ;;
