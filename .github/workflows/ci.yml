@@ -199,7 +199,7 @@ jobs:
             *) echo "Expected PostgreSQL 17.6, got ${version}" >&2; exit 1 ;;
           esac
           identity="$(docker exec -e "PGPASSWORD=${db_password}" "${container}" psql -h 172.30.253.2 -U postgres -d shopcity_p7 -Atqc 'SELECT concat_ws(chr(124), current_database(), host(inet_server_addr()), pg_is_in_recovery()::text)')"
-          test "${identity}" = 'shopcity_p7|172.30.253.2|f'
+          test "${identity}" = 'shopcity_p7|172.30.253.2|false'
           printf 'SHOPCITY_P7_DATABASE_URL=%s\n' "${database_url}" >> "${GITHUB_ENV}"
           echo 'Task-owned PostgreSQL 17.6 fixture identity verified; database URL masked.'
       - name: Apply reviewed Prisma migration chain to disposable P7 database
