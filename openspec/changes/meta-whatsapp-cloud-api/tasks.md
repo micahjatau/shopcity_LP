@@ -538,7 +538,7 @@ The owner approved deferring the already-recorded non-empty Prisma schema diff f
 
 - [x] Implement and unit-test the exact legacy-tenant exception while preserving all synthetic, tenant, branch, SHA, database, provider, and scheduler guards.
 - [x] Record the approved schema-drift deferral without changing database schema or migration history.
-- [ ] Run regression tests and full hosted CI on the new exact SHA.
-- [ ] Verify Preview Redis isolation without exposing credential values.
-- [ ] Integrate the validated commit into the Optimization branch and deploy that exact SHA to Preview.
-- [ ] Hand off the protected Preview acceptance URL for owner-run authenticated UI acceptance; do not make preference writes in this session.
+- [x] Run focused regression tests (58/58), targeted lint/typecheck, and full hosted CI on code SHA `997a155d9b73d31696b02bbf1a33c017023ef6a5` on both Integration and Optimization; successful runs are `52865356477` and `52870491952` (frontend visual checks required retries for unrelated flaky failures).
+- [x] Integrate code SHA `997a155d9b73d31696b02bbf1a33c017023ef6a5` into the Optimization branch; both branch heads were verified.
+- [ ] Verify the deployed API's effective Preview database project and dedicated Redis resource isolation. Vercel's read-only variable inventory shows a branch-scoped `DATABASE_URL` and Preview-scoped `REDIS_URL`, but marks values sensitive; the CLI withholds their contents, so neither the effective DB project nor actual Redis endpoint isolation is proven. The new synthetic evidence env keys are not present in the Preview variable inventory. Do not enable the adapter or deploy until these gates have non-secret evidence.
+- [ ] After the identity/isolation gates pass, deploy only the exact CI-green SHA to protected Preview and hand off its URL for owner-run authenticated UI acceptance. No preference writes were made in this session.
