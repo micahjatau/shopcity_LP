@@ -17,6 +17,7 @@ import {
   customersControllerCreateCustomerV1,
   customersControllerGetCustomerV1,
   customersControllerGetCustomerNotificationPreferencesV1,
+  customersControllerRegistrationNotificationCaptureStatusV1,
   customersControllerListCustomersV1,
   customersControllerGetCustomerProfileProjectionV1,
   customersControllerUpdateCustomerV1,
@@ -61,6 +62,7 @@ jest.mock('../lib/api/generated-client', () => ({
   cardsControllerLookupManagementCardV1: jest.fn(),
   customersControllerGetCustomerV1: jest.fn(),
   customersControllerGetCustomerNotificationPreferencesV1: jest.fn(),
+  customersControllerRegistrationNotificationCaptureStatusV1: jest.fn(),
   customersControllerWithdrawWhatsAppConsentV1: jest.fn(),
   customersControllerListCustomersV1: jest.fn(),
   customersControllerCreateCustomerV1: jest.fn(),
@@ -77,6 +79,14 @@ jest.mock('../lib/api/generated-client', () => ({
 describe('table-first customer workflow', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValue({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: false },
+        },
+      } as never);
     jest
       .mocked(cardsControllerLookupManagementCardV1)
       .mockResolvedValue({ status: 404, data: {} } as never);

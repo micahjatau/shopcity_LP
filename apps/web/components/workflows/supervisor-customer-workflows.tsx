@@ -474,7 +474,7 @@ function RegisterCustomer({
       const error =
         'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.';
       setNotificationChoiceError(error);
-      setMessage(error);
+      setMessage('Choose SMS, Email, or None before continuing.');
       return;
     }
     setNotificationChoiceError('');
@@ -504,9 +504,7 @@ function RegisterCustomer({
       setNotificationChoiceError(
         'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
       );
-      setMessage(
-        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
-      );
+      setMessage('Choose SMS, Email, or None before registering.');
       returnToDetails();
       return;
     }

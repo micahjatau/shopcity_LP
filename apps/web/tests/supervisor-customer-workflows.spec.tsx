@@ -108,6 +108,14 @@ describe('SupervisorCardWorkflows', () => {
     jest.clearAllMocks();
     query = new URLSearchParams();
     jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValue({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: false },
+        },
+      } as never);
+    jest
       .mocked(cardsControllerListIssuedManagementCardsV1)
       .mockImplementation(() => new Promise(() => {}) as never);
   });
