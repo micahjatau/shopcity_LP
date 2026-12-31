@@ -261,6 +261,42 @@ describe('CustomerRegistrationFlow', () => {
     );
   });
 
+  it('records SMS as a preference-only choice without WhatsApp consent', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'customer-sms-preference' } },
+    } as never);
+
+    await renderFlow();
+    fillDetails();
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    await screen.findByText('Test mode only');
+    fireEvent.click(screen.getByRole('radio', { name: /SMS/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Proceed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Register customer' }));
+    await screen.findByRole('heading', { name: 'Registration successful' });
+
+    expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+      expect.objectContaining({
+        notificationRegistration: { choice: 'SMS' },
+      }),
+      expect.anything(),
+    );
+    const request = jest.mocked(customersControllerCreateCustomerV1).mock
+      .calls[0][0] as Record<string, unknown>;
+    expect(request.notificationRegistration).toEqual({ choice: 'SMS' });
+  });
+
   it('leaves preference unset when capture is available but the choice is cleared', async () => {
     jest
       .mocked(customersControllerRegistrationNotificationCaptureStatusV1)

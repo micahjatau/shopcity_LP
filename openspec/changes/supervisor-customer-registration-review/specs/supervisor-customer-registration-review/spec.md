@@ -93,3 +93,39 @@ Manage customers and Assign card MUST continue to require deliberate search-resu
 - **WHEN** a detail response does not match the selected/deep-linked customer ID or cannot be loaded
 - **THEN** the appropriate truthful detail error is shown
 - **AND** neither profile writes nor card assignment is enabled from unverified data.
+
+### Requirement: Supervisor registration captures notification choices only when the server enables capture
+
+The Supervisor registration form MUST query the server-side registration-notification-capture availability endpoint and MUST fail closed when the request fails, returns a non-200 response, or reports capture unavailable. In those cases, the channel selector MUST be omitted and the create request MUST omit `notificationRegistration`. When capture is available, the form MUST use the shared `CustomerNotificationChannelSelector`. SMS and Email MUST be sent through the existing `notificationRegistration` contract as `SMS` and `EMAIL`; the explicit None selection MUST use `NOT_SELECTED` so the backend records the no-channel choice. An unselected choice MUST remain absent, and a Clear choice control MUST restore that no-intent state. WhatsApp MUST remain a visible selector choice when capture is available, but this form MUST NOT create synthetic WhatsApp consent, infer it from marketing opt-in, or authorize WhatsApp/P6 submission. Since this dialog has no separate customer-attributable WhatsApp consent step, selecting WhatsApp MUST preserve the visible selection, block review and creation, and show an explanatory error. The existing registration review dialog contract and idempotent create behavior MUST remain unchanged.
+
+#### Scenario: Capture unavailable fails closed
+
+- **GIVEN** the availability endpoint fails, returns a non-200 response, or reports capture unavailable
+- **WHEN** a Supervisor registers a customer
+- **THEN** the channel selector is not shown
+- **AND** registration remains available through the existing flow
+- **AND** the create request omits `notificationRegistration`.
+
+#### Scenario: SMS, Email, and None are persisted as registration choices
+
+- **GIVEN** the availability endpoint reports capture available
+- **WHEN** the Supervisor selects SMS, Email, or None and confirms registration
+- **THEN** the existing create request sends the corresponding `notificationRegistration.choice` (`SMS`, `EMAIL`, or `NOT_SELECTED`)
+- **AND** no WhatsApp consent or fallback authorization is included.
+
+#### Scenario: WhatsApp choice does not create synthetic consent
+
+- **GIVEN** the availability endpoint reports capture available
+- **WHEN** the Supervisor selects WhatsApp and attempts to review or register
+- **THEN** the selected WhatsApp option remains visible
+- **AND** an explanatory error prevents review/creation
+- **AND** the customer-create API is not called
+- **AND** no synthetic WhatsApp consent evidence is created.
+
+#### Scenario: Clear a choice after capture becomes unavailable
+
+- **GIVEN** the availability endpoint reported capture available but customer creation returns 503
+- **WHEN** the Supervisor clears the notification choice and confirms again
+- **THEN** the form can continue without `notificationRegistration`
+- **AND** the edited request uses a fresh idempotency key
+- **AND** the failed request is not presented as a successful registration.

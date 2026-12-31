@@ -17,6 +17,7 @@ import {
   customersControllerGetCustomerV1,
   customersControllerListCustomersV1,
   customersControllerCreateCustomerV1,
+  customersControllerRegistrationNotificationCaptureStatusV1,
   customersControllerUpdateCustomerV1,
   customersControllerUpdateStatusV1,
   customersControllerGetCustomerProfileProjectionV1,
@@ -69,6 +70,7 @@ jest.mock('../lib/api/generated-client', () => ({
   customersControllerGetCustomerV1: jest.fn(),
   customersControllerListCustomersV1: jest.fn(),
   customersControllerCreateCustomerV1: jest.fn(),
+  customersControllerRegistrationNotificationCaptureStatusV1: jest.fn(),
   customersControllerUpdateCustomerV1: jest.fn(),
   customersControllerUpdateStatusV1: jest.fn(),
   loyaltyControllerGetCustomerLedgerV1: jest.fn().mockResolvedValue({
@@ -789,6 +791,14 @@ describe('SupervisorCardWorkflows', () => {
 describe('SupervisorCustomerWorkflows', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValue({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: false },
+        },
+      } as never);
     query = new URLSearchParams();
   });
 
@@ -1041,6 +1051,258 @@ describe('SupervisorCustomerWorkflows', () => {
     expect(
       screen.getByRole('dialog', { name: 'Register customer' }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'reports capture unavailable',
+      {
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: false },
+        },
+      },
+    ],
+    ['returns a non-200 response', { status: 503, data: {} }],
+  ] as const)(
+    'omits the notification selector when the server %s',
+    async (_description, response) => {
+      jest
+        .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+        .mockResolvedValueOnce(response as never);
+      render(<SupervisorCustomerWorkflows />);
+      await openRegistrationDialog();
+      await waitFor(() =>
+        expect(
+          customersControllerRegistrationNotificationCaptureStatusV1,
+        ).toHaveBeenCalledTimes(1),
+      );
+      expect(
+        screen.queryByRole('group', {
+          name: 'Transactional notification preference',
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['SMS', 'SMS'],
+    ['Email', 'EMAIL'],
+    ['None', 'NOT_SELECTED'],
+  ] as const)(
+    'persists the selected %s notification choice through the existing registration',
+    async (label, expectedChoice) => {
+      jest
+        .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+        .mockResolvedValueOnce({
+          status: 200,
+          data: {
+            data: { registrationNotificationCaptureAvailable: true },
+          },
+        } as never);
+      jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+        status: 201,
+        data: { data: { id: 'notification-customer' } },
+      } as never);
+      render(<SupervisorCustomerWorkflows />);
+      await openRegistrationDialog();
+      await screen.findByText('Test mode only');
+      fireEvent.change(screen.getByLabelText('Full name'), {
+        target: { value: 'Ada Customer' },
+      });
+      fireEvent.change(screen.getByLabelText('Phone number'), {
+        target: { value: '+234800000021' },
+      });
+      fireEvent.change(screen.getByLabelText('First card serial'), {
+        target: { value: 'CARD-021' },
+      });
+      fireEvent.click(
+        screen.getByRole('radio', { name: new RegExp(label, 'i') }),
+      );
+      fireEvent.click(
+        screen.getByLabelText('Loyalty service consent (required)'),
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+      const reviewDialog = await screen.findByRole('dialog', {
+        name: 'Review customer details',
+      });
+      expect(customersControllerCreateCustomerV1).not.toHaveBeenCalled();
+      fireEvent.click(
+        within(reviewDialog).getByRole('button', { name: 'Register customer' }),
+      );
+      await screen.findByText('Customer registered successfully.');
+      expect(customersControllerCreateCustomerV1).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fullName: 'Ada Customer',
+          notificationRegistration: { choice: expectedChoice },
+        }),
+        expect.objectContaining({
+          credentials: 'include',
+          headers: expect.objectContaining({
+            'idempotency-key': expect.any(String),
+          }),
+        }),
+      );
+      const payload = jest.mocked(customersControllerCreateCustomerV1).mock
+        .calls[0][0] as Record<string, unknown>;
+      expect(payload.notificationRegistration).toEqual({
+        choice: expectedChoice,
+      });
+    },
+  );
+
+  it('fails closed when registration capture availability cannot be confirmed', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockRejectedValueOnce(new Error('unavailable'));
+    jest.mocked(customersControllerCreateCustomerV1).mockResolvedValueOnce({
+      status: 201,
+      data: { data: { id: 'capture-unavailable-customer' } },
+    } as never);
+    render(<SupervisorCustomerWorkflows />);
+    await openRegistrationDialog();
+    await waitFor(() =>
+      expect(
+        customersControllerRegistrationNotificationCaptureStatusV1,
+      ).toHaveBeenCalledTimes(1),
+    );
+    expect(
+      screen.queryByRole('group', {
+        name: 'Transactional notification preference',
+      }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Full name'), {
+      target: { value: 'Ada Customer' },
+    });
+    fireEvent.change(screen.getByLabelText('Phone number'), {
+      target: { value: '+234800000022' },
+    });
+    fireEvent.change(screen.getByLabelText('First card serial'), {
+      target: { value: 'CARD-022' },
+    });
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+    const reviewDialog = await screen.findByRole('dialog', {
+      name: 'Review customer details',
+    });
+    fireEvent.click(
+      within(reviewDialog).getByRole('button', { name: 'Register customer' }),
+    );
+    await screen.findByText('Customer registered successfully.');
+    const payload = jest.mocked(customersControllerCreateCustomerV1).mock
+      .calls[0][0] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('notificationRegistration');
+  });
+
+  it('lets the supervisor clear notification intent after capture becomes unavailable', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    jest
+      .mocked(customersControllerCreateCustomerV1)
+      .mockResolvedValueOnce({ status: 503, data: {} } as never)
+      .mockResolvedValueOnce({
+        status: 201,
+        data: { data: { id: 'capture-retry-customer' } },
+      } as never);
+    render(<SupervisorCustomerWorkflows />);
+    await openRegistrationDialog();
+    await screen.findByText('Test mode only');
+    fireEvent.change(screen.getByLabelText('Full name'), {
+      target: { value: 'Ada Customer' },
+    });
+    fireEvent.change(screen.getByLabelText('Phone number'), {
+      target: { value: '+234800000024' },
+    });
+    fireEvent.change(screen.getByLabelText('First card serial'), {
+      target: { value: 'CARD-024' },
+    });
+    fireEvent.click(screen.getByRole('radio', { name: /SMS/ }));
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    await confirmRegistrationInReview();
+    expect(
+      await screen.findByText(
+        'Notification capture is unavailable; customer registration was not saved. Clear the notification choice to continue without it.',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear choice' }));
+    await confirmRegistrationInReview();
+    await screen.findByText('Customer registered successfully.');
+
+    const calls = jest.mocked(customersControllerCreateCustomerV1).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[0][0]).toEqual(
+      expect.objectContaining({
+        notificationRegistration: { choice: 'SMS' },
+      }),
+    );
+    expect(calls[1][0]).not.toHaveProperty('notificationRegistration');
+    expect(
+      (calls[0][1].headers as Record<string, string>)['idempotency-key'],
+    ).not.toBe(
+      (calls[1][1].headers as Record<string, string>)['idempotency-key'],
+    );
+  });
+
+  it('retains WhatsApp as a choice but blocks registration without separate consent', async () => {
+    jest
+      .mocked(customersControllerRegistrationNotificationCaptureStatusV1)
+      .mockResolvedValueOnce({
+        status: 200,
+        data: {
+          data: { registrationNotificationCaptureAvailable: true },
+        },
+      } as never);
+    render(<SupervisorCustomerWorkflows />);
+    await openRegistrationDialog();
+    await screen.findByText('Test mode only');
+    fireEvent.change(screen.getByLabelText('Full name'), {
+      target: { value: 'Ada Customer' },
+    });
+    fireEvent.change(screen.getByLabelText('Phone number'), {
+      target: { value: '+234800000023' },
+    });
+    fireEvent.change(screen.getByLabelText('First card serial'), {
+      target: { value: 'CARD-023' },
+    });
+    fireEvent.click(screen.getByLabelText('Marketing opt-in (optional)'));
+    fireEvent.click(screen.getByRole('radio', { name: /WhatsApp/ }));
+    fireEvent.click(
+      screen.getByLabelText('Loyalty service consent (required)'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+    expect(
+      await screen.findByText(
+        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /WhatsApp/ })).toBeChecked();
+    expect(customersControllerCreateCustomerV1).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole('dialog', { name: 'Review customer details' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear choice' }));
+    expect(screen.getByRole('radio', { name: /WhatsApp/ })).not.toBeChecked();
+    expect(
+      screen.queryByText(
+        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
+      ),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review details' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Review customer details' }),
+    ).toBeInTheDocument();
+    expect(customersControllerCreateCustomerV1).not.toHaveBeenCalled();
   });
 
   it('rejects blank required fields before creating a customer or first card', async () => {

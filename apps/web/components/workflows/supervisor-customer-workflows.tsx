@@ -26,6 +26,7 @@ import {
 import { motion } from 'framer-motion';
 import {
   customersControllerCreateCustomerV1,
+  customersControllerRegistrationNotificationCaptureStatusV1,
   customersControllerGetCustomerV1,
   customersControllerListCustomersV1,
   customersControllerUpdateCustomerV1,
@@ -41,8 +42,12 @@ import {
   type SupervisorCustomerRecord,
 } from './customer-details-dialog';
 import { CustomerRegistrationReviewDialog } from './customer-registration-review-dialog';
+import {
+  CustomerNotificationChannelSelector,
+  type CustomerNotificationChannelChoice,
+} from './customer-notification-channel-selector';
 import { SupervisorCustomerStatusBadge } from './supervisor-customer-status-badge';
-import { Button, Checkbox, Dialog, Input } from '../ui';
+import { Alert, Button, Checkbox, Dialog, Input } from '../ui';
 
 type Customer = SupervisorCustomerRecord;
 type CustomerNumericSortKey =
@@ -62,13 +67,24 @@ const CUSTOMER_STATUS_FILTER_OPTIONS: ReadonlyArray<{
   { value: 'BLOCKED', label: 'Blocked' },
 ];
 
-const blank = {
+type RegistrationForm = {
+  fullName: string;
+  phone: string;
+  email: string;
+  cardSerialNumber: string;
+  loyaltyConsent: boolean;
+  marketingOptIn: boolean;
+  notificationChoice: CustomerNotificationChannelChoice | null;
+};
+
+const blank: RegistrationForm = {
   fullName: '',
   phone: '',
   email: '',
   cardSerialNumber: '',
   loyaltyConsent: false,
   marketingOptIn: false,
+  notificationChoice: null,
 };
 
 type RegistrationConflictField = 'phone' | 'email' | 'cardSerialNumber';
@@ -370,7 +386,10 @@ function RegisterCustomer({
   onCloseRequest?: (requestClose: () => void) => void;
   onDismiss?: () => void;
 }) {
-  const [form, setForm] = useState(blank);
+  const [form, setForm] = useState<RegistrationForm>(blank);
+  const [notificationCaptureAvailable, setNotificationCaptureAvailable] =
+    useState(false);
+  const [notificationChoiceError, setNotificationChoiceError] = useState('');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<'details' | 'review' | 'success'>('details');
   const [message, setMessage] = useState(
@@ -388,6 +407,28 @@ function RegisterCustomer({
   const fullNameInputRef = useRef<HTMLInputElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusNameAfterReview = useRef(false);
+
+  useEffect(() => {
+    let ignore = false;
+    void customersControllerRegistrationNotificationCaptureStatusV1(
+      createApiRequest({ csrf: true }),
+    )
+      .then((response) => {
+        if (ignore) return;
+        setNotificationCaptureAvailable(
+          response.status === 200 &&
+            dataOf<{
+              registrationNotificationCaptureAvailable?: boolean;
+            }>(response)?.registrationNotificationCaptureAvailable === true,
+        );
+      })
+      .catch(() => {
+        if (!ignore) setNotificationCaptureAvailable(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   useEffect(() => {
     onCloseRequest?.(() => {
@@ -426,6 +467,17 @@ function RegisterCustomer({
       );
       return;
     }
+    if (
+      notificationCaptureAvailable &&
+      form.notificationChoice === 'WHATSAPP'
+    ) {
+      const error =
+        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.';
+      setNotificationChoiceError(error);
+      setMessage(error);
+      return;
+    }
+    setNotificationChoiceError('');
     setVerifiedExistingId('');
     setDuplicateSearchPhone('');
     setMessage('Review the details before registering the customer.');
@@ -445,6 +497,19 @@ function RegisterCustomer({
       returnToDetails();
       return;
     }
+    if (
+      notificationCaptureAvailable &&
+      form.notificationChoice === 'WHATSAPP'
+    ) {
+      setNotificationChoiceError(
+        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
+      );
+      setMessage(
+        'WhatsApp needs separate customer consent. Choose SMS, Email, or None instead.',
+      );
+      returnToDetails();
+      return;
+    }
     const requestKey = key || crypto.randomUUID();
     setKey(requestKey);
     setBusy(true);
@@ -457,6 +522,18 @@ function RegisterCustomer({
           cardSerialNumber: form.cardSerialNumber.trim(),
           loyaltyConsent: form.loyaltyConsent,
           marketingOptIn: form.marketingOptIn,
+          ...(notificationCaptureAvailable &&
+          form.notificationChoice &&
+          form.notificationChoice !== 'WHATSAPP'
+            ? {
+                notificationRegistration: {
+                  choice:
+                    form.notificationChoice === 'NONE'
+                      ? 'NOT_SELECTED'
+                      : form.notificationChoice,
+                },
+              }
+            : {}),
           ...(form.email.trim() ? { email: form.email.trim() } : {}),
         },
         createApiRequest({ csrf: true, idempotencyKey: requestKey }),
@@ -536,7 +613,11 @@ function RegisterCustomer({
         returnToDetails();
       } else {
         setMessage(
-          `Registration was not confirmed (${response.status}). Check Manage customers before retrying.`,
+          response.status === 503 &&
+            notificationCaptureAvailable &&
+            form.notificationChoice
+            ? 'Notification capture is unavailable; customer registration was not saved. Clear the notification choice to continue without it.'
+            : `Registration was not confirmed (${response.status}). Check Manage customers before retrying.`,
         );
         returnToDetails();
       }
@@ -558,6 +639,7 @@ function RegisterCustomer({
     setVerifiedExistingId('');
     setDuplicateSearchPhone('');
     setConflictFields([]);
+    setNotificationChoiceError('');
     setKey('');
     setMessage(
       'Enter customer details and the serial number for their first card.',
@@ -677,6 +759,59 @@ function RegisterCustomer({
                   ) : null}
                 </div>
               ))}
+              {notificationCaptureAvailable ? (
+                <section
+                  className="customer-registration-notification sm:col-span-2"
+                  aria-labelledby="supervisor-registration-notification-title"
+                >
+                  <div className="customer-registration-stage-heading">
+                    <h3 id="supervisor-registration-notification-title">
+                      Optional account notifications
+                    </h3>
+                    <span>
+                      Choose a channel or leave it blank. This choice is
+                      optional.
+                    </span>
+                  </div>
+                  <Alert tone="warning" title="Test mode only">
+                    These are disposable test records. No valid real consent is
+                    collected, and no messages are sent.
+                  </Alert>
+                  <CustomerNotificationChannelSelector
+                    id="supervisor-customer-registration-channel-choice"
+                    name="supervisor-customer-notification-choice"
+                    value={form.notificationChoice}
+                    helpText="Choose SMS, Email, or None for testing. WhatsApp needs a separate consent step that is not available here."
+                    onChange={(choice) => {
+                      setNotificationChoiceError('');
+                      setForm((current) => ({
+                        ...current,
+                        notificationChoice: choice,
+                      }));
+                      setKey('');
+                    }}
+                  />
+                  {notificationChoiceError ? (
+                    <p className="text-sm text-red-700" role="alert">
+                      {notificationChoiceError}
+                    </p>
+                  ) : null}
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    onClick={() => {
+                      setForm((current) => ({
+                        ...current,
+                        notificationChoice: null,
+                      }));
+                      setNotificationChoiceError('');
+                      setKey('');
+                    }}
+                  >
+                    Clear choice
+                  </Button>
+                </section>
+              ) : null}
               <fieldset className="supervisor-customer-registration-consent grid gap-3 sm:col-span-2">
                 <legend>Customer consent · v1.2 · privacy v2.0</legend>
                 <label
