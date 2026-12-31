@@ -295,6 +295,8 @@ describe('CustomerRegistrationFlow', () => {
     const request = jest.mocked(customersControllerCreateCustomerV1).mock
       .calls[0][0] as Record<string, unknown>;
     expect(request.notificationRegistration).toEqual({ choice: 'SMS' });
+    expect(request).not.toHaveProperty('whatsappConsent');
+    expect(request).not.toHaveProperty('smsFallbackNotificationTypes');
   });
 
   it('leaves preference unset when capture is available but the choice is cleared', async () => {
