@@ -158,5 +158,80 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y redis-server
       - run: npm ci --ignore-scripts
       - run: npm run prisma:generate
+      - name: Start isolated P7 PostgreSQL 17.6 fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          network="shopcity-p7-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          container="shopcity-p7-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          db_password="$(openssl rand -hex 24)"
+          database_url="postgresql://postgres:${db_password}@172.30.253.2:5432/shopcity_p7?schema=public"
+          echo "::add-mask::${db_password}"
+          echo "::add-mask::${database_url}"
+
+          docker network create --driver bridge --internal --subnet 172.30.253.0/24 "${network}"
+          docker run --detach \
+            --name "${container}" \
+            --network "${network}" \
+            --ip 172.30.253.2 \
+            --env POSTGRES_USER=postgres \
+            --env "POSTGRES_PASSWORD=${db_password}" \
+            --env POSTGRES_DB=shopcity_p7 \
+            public.ecr.aws/supabase/postgres:17.6.1.147
+
+          ready=false
+          for attempt in $(seq 1 60); do
+            if docker exec "${container}" pg_isready -U postgres -d shopcity_p7 >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "${ready}" = true
+
+          version="$(docker exec -e "PGPASSWORD=${db_password}" "${container}" psql -U postgres -d shopcity_p7 -Atqc 'SHOW server_version')"
+          case "${version}" in
+            17.6*) ;;
+            *) echo "Expected PostgreSQL 17.6, got ${version}" >&2; exit 1 ;;
+          esac
+          identity="$(docker exec -e "PGPASSWORD=${db_password}" "${container}" psql -h 172.30.253.2 -U postgres -d shopcity_p7 -Atqc 'SELECT concat_ws(chr(124), current_database(), host(inet_server_addr()), pg_is_in_recovery()::text)')"
+          test "${identity}" = 'shopcity_p7|172.30.253.2|f'
+          printf 'SHOPCITY_P7_DATABASE_URL=%s\n' "${database_url}" >> "${GITHUB_ENV}"
+          echo 'Task-owned PostgreSQL 17.6 fixture identity verified; database URL masked.'
+      - name: Apply reviewed Prisma migration chain to disposable P7 database
+        run: DATABASE_URL="${SHOPCITY_P7_DATABASE_URL}" ./node_modules/.bin/prisma migrate deploy
       - run: npm run test:integration:prime
-      - run: npm run test:integration
+      - name: Run integration suite and retain machine-readable test summary
+        run: npm run test:integration -- --json --outputFile="${RUNNER_TEMP}/integration-jest-results.json"
+      - name: Assert P7 suite ran with no skipped cases
+        run: |
+          node - "${RUNNER_TEMP}/integration-jest-results.json" <<'NODE'
+          const fs = require('node:fs');
+          const reportPath = process.argv[2];
+          if (!fs.existsSync(reportPath)) {
+            throw new Error('Jest did not create its integration summary');
+          }
+          const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+          const suite = report.testResults.find((result) =>
+            result.name.endsWith('/test/p7-whatsapp-webhook.int-spec.ts'),
+          );
+          if (!suite) {
+            throw new Error('P7 webhook integration suite was not discovered');
+          }
+          const cases = suite.assertionResults ?? [];
+          const skipped = cases.filter((test) => test.status !== 'passed');
+          if (suite.status !== 'passed' || cases.length < 11 || skipped.length !== 0) {
+            throw new Error(
+              `P7 suite incomplete: status=${suite.status}, cases=${cases.length}, non-passed=${skipped.length}`,
+            );
+          }
+          console.log(`P7 webhook integration: ${cases.length} passed; 0 skipped or pending.`);
+          NODE
+      - name: Remove task-owned P7 PostgreSQL fixture
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          network="shopcity-p7-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          container="shopcity-p7-postgres-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker rm --force "${container}" >/dev/null 2>&1 || true
+          docker network rm "${network}" >/dev/null 2>&1 || true
