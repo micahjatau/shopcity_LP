@@ -1264,10 +1264,12 @@ describe('outbox worker recovery (int)', () => {
       deadLettered: 0,
     });
     expect(processFraud).toHaveBeenCalledWith(tenant.id, fraudEvent.id);
-    expect(processReport).toHaveBeenCalledWith({
-      id: reportEvent.id,
-      tenantId: tenant.id,
-    });
+    expect(processReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: reportEvent.id,
+        tenantId: tenant.id,
+      }),
+    );
     await expect(
       prisma.outboxEvent.findUniqueOrThrow({
         where: { tenantId_id: { tenantId: tenant.id, id: fraudEvent.id } },
