@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
+import { performance } from 'node:perf_hooks';
 import type { FastifyInstance } from 'fastify';
 import type { HttpAdapterHost } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
@@ -102,6 +103,164 @@ describeP7(
       else process.env.DATABASE_URL = previousDatabaseUrl;
     });
 
+    it('measures task-owned synthetic raw ingress, duplicate batches, and bounded worker backlog', async () => {
+      const sampleCount = 10;
+      const eventsPerBatch = 40;
+      const ingestionMs: number[] = [];
+      const duplicateMs: number[] = [];
+      const drainMs: number[] = [];
+      const payloadBytesSamples: number[] = [];
+
+      for (let sample = 0; sample < sampleCount; sample += 1) {
+        const fixture = await createFixture(
+          `wamid.p8_capacity_seed_${sample}=`,
+        );
+        const secrets: WhatsAppWebhookSecretResolver = {
+          resolveSecret: () => Promise.resolve('synthetic-app-secret'),
+        };
+        const service = new WhatsAppWebhookService(prisma, secrets, limits);
+        const app = Fastify({ logger: false });
+        const gate = {
+          acquire: () =>
+            Promise.resolve({
+              release: () => Promise.resolve(undefined),
+              assertValid: () => Promise.resolve(undefined),
+            }),
+        };
+        const host = {
+          httpAdapter: { getInstance: () => app },
+        } as unknown as HttpAdapterHost;
+        new WhatsAppWebhookRoutes(
+          host,
+          service,
+          gate as never,
+        ).onApplicationBootstrap();
+        await app.ready();
+
+        try {
+          const payload = statusPayload(
+            fixture,
+            'sent',
+            `wamid.p8_capacity_seed_${sample}=`,
+          );
+          payload.entry[0].changes[0].value.statuses = Array.from(
+            { length: eventsPerBatch },
+            (_, index) => {
+              const status = ['sent', 'delivered', 'read', 'failed'][index % 4];
+              return {
+                id: `wamid.p8_capacity_${sample}_${index}=`,
+                status,
+                timestamp: String(1749416383 + index),
+                ...(status === 'failed'
+                  ? {
+                      errors: [
+                        { code: 131049, title: 'synthetic provider text' },
+                      ],
+                    }
+                  : {}),
+              };
+            },
+          );
+          if (sample === 0) {
+            Object.assign(payload, { syntheticPadding: 'x'.repeat(2_900_000) });
+          }
+          const rawBody = Buffer.from(JSON.stringify(payload));
+          payloadBytesSamples.push(rawBody.byteLength);
+          expect(rawBody.byteLength).toBeLessThan(3_000_000);
+          if (sample === 0)
+            expect(rawBody.byteLength).toBeGreaterThan(2_900_000);
+          const signature = `sha256=${createHmac(
+            'sha256',
+            'synthetic-app-secret',
+          )
+            .update(rawBody)
+            .digest('hex')}`;
+          const request = () =>
+            app.inject({
+              method: 'POST',
+              url: `/api/v1/webhooks/whatsapp/phone/${fixture.integration.phoneNumberId}`,
+              headers: {
+                'content-type': 'application/json',
+                'x-hub-signature-256': signature,
+              },
+              payload: rawBody,
+            });
+
+          const ingestionStart = performance.now();
+          const accepted = await request();
+          ingestionMs.push(performance.now() - ingestionStart);
+          expect(accepted.statusCode).toBe(200);
+          if (sample === 0) {
+            const storedInbox = await prisma.whatsAppWebhookInbox.findMany({
+              where: {
+                tenantId: fixture.tenantId,
+                integrationId: fixture.integration.id,
+              },
+            });
+            expect(JSON.stringify(storedInbox)).not.toContain(
+              'syntheticPadding',
+            );
+          }
+
+          const duplicateStart = performance.now();
+          const duplicate = await request();
+          duplicateMs.push(performance.now() - duplicateStart);
+          expect(duplicate.statusCode).toBe(200);
+
+          const drainStart = performance.now();
+          const firstBatch = await service.processPendingBatch({
+            tenantId: fixture.tenantId,
+            integrationId: fixture.integration.id,
+          });
+          const secondBatch = await service.processPendingBatch({
+            tenantId: fixture.tenantId,
+            integrationId: fixture.integration.id,
+          });
+          drainMs.push(performance.now() - drainStart);
+          expect(
+            firstBatch.processed +
+              firstBatch.unresolved +
+              firstBatch.conflicts +
+              secondBatch.processed +
+              secondBatch.unresolved +
+              secondBatch.conflicts,
+          ).toBe(eventsPerBatch);
+        } finally {
+          await app.close();
+        }
+      }
+
+      const percentile = (values: number[], fraction: number): number => {
+        const sorted = [...values].sort((left, right) => left - right);
+        return sorted[Math.ceil(fraction * sorted.length) - 1] ?? 0;
+      };
+      const p50IngestMs = percentile(ingestionMs, 0.5);
+      console.info(
+        `[P8-SYNTHETIC-CAPACITY] ${JSON.stringify({
+          environment:
+            'task-owned PostgreSQL 17.6; single process; mocked concurrency gate; no provider calls',
+          samples: sampleCount,
+          eventsPerMixedBatch: eventsPerBatch,
+          payloadBytesMin: Math.min(...payloadBytesSamples),
+          payloadBytesMax: Math.max(...payloadBytesSamples),
+          rawBodyLimitBytes: 3_000_000,
+          ingestionP50Ms: Number(p50IngestMs.toFixed(2)),
+          ingestionP95Ms: Number(percentile(ingestionMs, 0.95).toFixed(2)),
+          ingestionP50EventsPerSecond: Math.round(
+            eventsPerBatch / (p50IngestMs / 1000),
+          ),
+          duplicateAckP50Ms: Number(percentile(duplicateMs, 0.5).toFixed(2)),
+          duplicateAckP95Ms: Number(percentile(duplicateMs, 0.95).toFixed(2)),
+          twoBatchWorkerDrainP50Ms: Number(percentile(drainMs, 0.5).toFixed(2)),
+          twoBatchWorkerDrainP95Ms: Number(
+            percentile(drainMs, 0.95).toFixed(2),
+          ),
+          workerBatchSize: limits.workerBatchSize,
+          deploymentSloOrReplicaClaim: false,
+        })}`,
+      );
+    });
+
     it('durably persists normalized events before projection and links exact provider IDs', async () => {
       const fixture = await createFixture('wamid.p7_delivered_1=');
       const service = createService();
@@ -137,6 +296,7 @@ describeP7(
         processingState: 'PENDING',
       });
       expect(JSON.stringify(inbox)).not.toContain('synthetic inbound body');
+      expect(JSON.stringify(inbox)).not.toContain('+2348000000000');
 
       await expect(
         service.processPendingBatch({

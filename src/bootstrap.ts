@@ -65,6 +65,7 @@ export function buildOpenApiDocument(app: INestApplication) {
       .addTag('reports')
       .addTag('notifications')
       .addTag('whatsapp-operations')
+      .addTag('whatsapp-evidence')
       .addTag('Notifications')
       .addTag('fraud')
       .addTag('adjustments')

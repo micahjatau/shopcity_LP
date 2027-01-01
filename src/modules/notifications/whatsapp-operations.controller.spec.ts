@@ -14,6 +14,18 @@ const context = {
 } satisfies AuthContext;
 
 describe('WhatsAppOperationsController webhook reconciliation', () => {
+  it('restricts dispatch-control mutation to the admin role', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      WhatsAppOperationsController.prototype,
+      'updateDispatchControl',
+    );
+    if (!descriptor || typeof descriptor.value !== 'function') {
+      throw new Error('Missing dispatch-control route handler');
+    }
+    const handler = descriptor.value as (...args: unknown[]) => unknown;
+    expect(Reflect.getMetadata(ROLES_KEY, handler)).toEqual([UserRole.ADMIN]);
+  });
+
   it('requires the existing admin role and delegates one selected phase', async () => {
     const runManualBatch = jest.fn().mockResolvedValue({
       requestId: '00000000-0000-4000-8000-000000000001',

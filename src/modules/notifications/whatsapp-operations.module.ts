@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { AuditModule } from '../audit/audit.module';
 import { PrismaModule } from '../../database/prisma.module';
 import { WhatsAppOperationsController } from './whatsapp-operations.controller';
+import { WhatsAppEvidenceController } from './whatsapp-evidence.controller';
+import { WhatsAppEvidenceLifecycleService } from './whatsapp-evidence-lifecycle.service';
 import { WhatsAppOperationsService } from './whatsapp-operations.service';
 import { WhatsAppPolicyModule } from './whatsapp-policy.module';
 import { WhatsAppOperationsSignalsModule } from './whatsapp-operations.signals';
@@ -16,7 +18,11 @@ import { WhatsAppWebhooksModule } from './whatsapp-webhooks.module';
     WhatsAppPolicyModule,
     WhatsAppWebhooksModule,
   ],
-  controllers: [WhatsAppOperationsController],
-  providers: [WhatsAppOperationsService, WhatsAppWebhookReconciliationService],
+  controllers: [WhatsAppOperationsController, WhatsAppEvidenceController],
+  providers: [
+    WhatsAppOperationsService,
+    WhatsAppWebhookReconciliationService,
+    WhatsAppEvidenceLifecycleService,
+  ],
 })
 export class WhatsAppOperationsModule {}

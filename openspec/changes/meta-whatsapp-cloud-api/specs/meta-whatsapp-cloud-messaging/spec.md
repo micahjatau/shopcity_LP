@@ -1004,7 +1004,7 @@ Spend authorization MUST use an effective approved tenant-scoped budget/price po
 
 ### Requirement: WA-22 Enforce deployment-wide webhook concurrency and durable capacity state
 
-Webhook ingress MUST preserve bounded backpressure and evidence. The configured concurrency limit MUST be enforced deployment-wide through a shared Redis lease, not an in-process counter; lease ownership and release MUST be token-safe, lease loss MUST fail closed before webhook persistence, and Redis/configuration failure MUST NOT fall back to a per-process limit. Capacity transitions MUST be durably deduplicated across replicas and process restarts and exposed through the existing authenticated, tenant-scoped operations overview. Logging is supplementary and MUST NOT be claimed as durable operator delivery. Capacity-alert persistence failure MUST NOT undo already committed webhook evidence or block intake.
+Webhook ingress MUST enforce bounded deployment-wide concurrency and durably preserve tenant-scoped capacity state.
 
 #### Scenario: Missing thresholds report unknown
 
@@ -1051,16 +1051,36 @@ Retention eligibility MUST be a tenant-scoped, authorized, auditable report; loc
 - **AND** destructive deletion, eviction, de-identification, and automatic expiry remain disabled in P8 local certification
 - **AND** a DPO-reviewable procedure describes decisions, legal holds, evidence classes, backups, audit, and recovery without inventing periods
 
+#### Scenario: Export evidence only under a distinct effective export approval
+
+- **WHEN** an active same-tenant admin operator requests an export with an effective `EVIDENCE_EXPORT` policy
+- **THEN** the export is limited to 100 newest webhook-inbox rows for the authenticated tenant and contains only allowlisted normalized status, processing state, safe error category, authentication flag, timestamps and a pseudonymous record reference
+- **AND** it omits tenant/customer/contact/provider/message identifiers, credentials, source references and raw webhook payloads
+- **AND** the export action is appended to the audit log with bounded counts and policy provenance
+
+#### Scenario: Export policy or operator authorization is absent
+
+- **WHEN** the actor lacks the current same-tenant operator grant or the tenant has no effective enabled `EVIDENCE_EXPORT` policy
+- **THEN** the export is rejected before evidence rows are queried and no other tenant's evidence is disclosed
+
 #### Scenario: Report retention eligibility under a synthetic policy
 
-- **WHEN** an authorized test operator queries synthetic evidence for an effective synthetic retention policy
-- **THEN** only tenant-scoped eligible counts and policy provenance are reported
-- **AND** no row is deleted or modified
+- **WHEN** an authorized test operator requests a dry run for synthetic evidence under an effective synthetic retention policy
+- **THEN** eligibility uses trusted database time and reports tenant-scoped age-eligible, held and unheld counts with policy provenance
+- **AND** active legal holds are excluded from the unheld count, the dry run is audited, and `deletionExecuted` is always false
+- **AND** no source evidence row is deleted or modified
 
-#### Scenario: Policy is absent, revoked or cross-tenant
+#### Scenario: Legal hold is placed on same-tenant evidence
 
-- **WHEN** no effective policy exists or the requesting actor/scope is wrong
-- **THEN** candidate counts do not grant deletion and no other tenant's evidence is disclosed
+- **WHEN** an active same-tenant admin operator places a hold using an opaque source reference for an existing same-tenant webhook-inbox record
+- **THEN** one immutable, auditable hold is recorded and repeated requests are idempotent
+- **AND** a missing or cross-tenant record is rejected without disclosing its existence
+- **AND** this surface has no hold-release, update or delete operation; any future release requires a separately approved append-only workflow
+
+#### Scenario: Retention policy is absent, revoked, invalid or cross-tenant
+
+- **WHEN** no effective approved retention policy exists or the requesting actor/scope is wrong
+- **THEN** the dry run reports a blocked policy state without candidate counts, grants no deletion authorization, and discloses no other tenant's evidence
 
 ### Requirement: WA-24 Exercise P8 incidents synthetically and stop before live operations
 
@@ -1117,9 +1137,25 @@ Missing, malformed, ambiguous, or invalid secret configuration MUST resolve to n
 
 ### Requirement: WA-27 Limit synthetic customer-evidence capture to one attested Preview tenant
 
-The system MUST permit synthetic customer-notification evidence only in the exact owner-authorized Preview deployment and one exact synthetic tenant. The path MUST fail closed unless a separate explicit enable gate, exact Vercel Preview environment markers, exact configured commit-ref and commit-SHA matches, and the effective Preview database project identity are all verified. Production, local, unknown or mismatched contexts MUST reject capture and verification. Existing P4-B/P4-D feature gates remain independently required. Tenant-ID validation MUST accept normal RFC UUIDs and only the exact legacy Preview fixture `00000000-0000-0000-0000-000000000001`; this exception MUST be confined to this synthetic Preview tenant allowlist and MUST NOT relax other UUID validation.
+Synthetic customer-evidence capture MUST remain test-only, fail-closed, exact-tenant, and exact-Preview scoped.
 
-Synthetic references MUST be server-minted, short-lived, authenticated, and bound to the exact action, decision, tenant, customer, purpose, notification type, recipient binding and issue time. References MUST NOT be accepted from or returned to the client. The serializable P4-A evidence-reuse check MUST provide atomic single-use semantics. Synthetic verification MUST report `SYNTHETIC_PREVIEW`, `SYSTEM`, and `directCustomerEvidence=false`. The P4 service MUST accept synthetic evidence only through the gated verifier and only for SMS, email, or decline-preference actions. Persisted synthetic preference `source` values MUST be prefixed `SYNTHETIC_PREVIEW:` in the existing text field, exposed through the existing profile API source field, and shown as an accessible persistent UI marker even after capture is unavailable; the HMAC reference MUST remain server-side and MUST NOT be returned to the client. The synthetic Preview capture adapter and issuer MUST NOT mint references for WhatsApp consent, withdrawal, re-enrolment, or SMS-fallback actions, and MUST refuse those actions before recipient lookup. The P4 service MUST independently reject them before any write because current consent constraints allow SYSTEM attribution only for non-authorized supersession; no schema migration is authorized in this amendment. Synthetic consent MUST NOT authorize P6 submission. The UI MUST display an accessible, persistent test-only warning whenever this adapter is available. The feature MUST NOT send provider messages, activate F11/schedulers, process real-customer evidence, or alter Production.
+#### Scenario: Synthetic references are authenticated, operation-bound and single-use
+
+- **WHEN** the server mints synthetic evidence after all Preview and tenant guards pass
+- **THEN** the short-lived HMAC-authenticated reference is bound to the exact action, decision, tenant, customer, purpose, notification type, recipient binding and issue time
+- **AND** a client cannot supply or receive the reference, and the serializable P4-A evidence-reuse check consumes it at most once
+
+#### Scenario: Supported synthetic preferences retain unmistakable provenance
+
+- **WHEN** a gated synthetic evidence verification succeeds
+- **THEN** it reports `SYNTHETIC_PREVIEW`, `SYSTEM`, and `directCustomerEvidence=false` and is limited to SMS, email, or decline-preference actions
+- **AND** the persisted preference `source` uses the `SYNTHETIC_PREVIEW:` prefix, the existing profile API exposes that source, and the UI keeps an accessible persistent test-only marker after capture becomes unavailable
+
+#### Scenario: Consent and fallback actions remain outside synthetic capture
+
+- **WHEN** the synthetic adapter or issuer receives a WhatsApp consent, withdrawal, re-enrolment, or SMS-fallback action
+- **THEN** it refuses before recipient lookup, and the P4 service independently rejects the action before any write
+- **AND** no schema migration is authorized and synthetic consent cannot authorize P6 submission
 
 #### Scenario: All Preview guards match for the allowlisted tenant
 
@@ -1162,7 +1198,7 @@ Synthetic references MUST be server-minted, short-lived, authenticated, and boun
 
 ### Requirement: WA-28 Keep synthetic preference acceptance separate from customer consent
 
-The system MUST retain the SMS, WhatsApp, Email, and None radio choices while treating synthetic Preview evidence as preference testing only. Synthetic preference persistence MUST be limited to SMS, Email, and None, retain `SYNTHETIC_PREVIEW:` provenance, and be verifiable by tenant-scoped read-back. Repeated existing-customer enrollment MUST not create duplicate evidence. Synthetic evidence MUST NOT create or reactivate WhatsApp consent, authorize SMS fallback, or authorize P6 submission. Staff-recorded withdrawal MUST fail closed until an approved customer-attributable evidence and persistence contract is available. Hosted Preview use MUST remain behind exact-SHA CI, deployment, database, tenant, recovery, isolation, protection, and schema-drift disposition gates; an owner-approved deferral MUST be recorded without claiming schema equivalence or authorizing DDL; provider dispatch and schedulers remain disabled.
+Synthetic preference testing MUST remain separate from real customer consent and dispatch authorization.
 
 #### Scenario: Synthetic SMS, Email, or None preference is saved
 
@@ -1193,4 +1229,5 @@ The system MUST retain the SMS, WhatsApp, Email, and None radio choices while tr
 
 - **WHEN** hosted CI for the exact SHA, owner attestation of the deployed Preview database and synthetic tenant, recovery/isolation evidence, protection, or schema-drift disposition is missing
 - **THEN** no Preview deployment or hosted acceptance is claimed
+- **AND** any owner-approved schema-gate deferral is recorded without claiming schema equivalence or authorizing DDL
 - **AND** Production, provider sends, scheduler activation, and pending outbox work remain unchanged

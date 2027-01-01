@@ -24,7 +24,12 @@ import {
 const SUBMISSION_LEASE_MS = 120_000;
 const SAFE_FAILURE_CATEGORY = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 
-type OutboxReference = Readonly<{ id: string; tenantId: string }>;
+type OutboxReference = Readonly<{
+  id: string;
+  tenantId: string;
+  attempts?: number;
+  updatedAt?: Date;
+}>;
 
 @Injectable()
 export class WhatsAppOutboxDispatchService {
@@ -74,6 +79,18 @@ export class WhatsAppOutboxDispatchService {
       SUBMISSION_LEASE_MS,
     );
     if (reservation.status === 'DENIED') {
+      if (
+        reservation.reason === 'WHATSAPP_DISPATCH_DISABLED' ||
+        reservation.reason === 'WHATSAPP_INTEGRATION_NOT_READY'
+      ) {
+        await this.pauseOutboxEvent(
+          eventRef,
+          reservation.reason === 'WHATSAPP_DISPATCH_DISABLED'
+            ? 'whatsapp.dispatch_disabled'
+            : 'whatsapp.integration_not_ready',
+        );
+        return;
+      }
       if (reservation.reason === 'ALREADY_RESERVED') return;
       if (reservation.reason === 'RECONCILIATION_REQUIRED') {
         await this.quarantineOutbox(
@@ -114,6 +131,18 @@ export class WhatsAppOutboxDispatchService {
       reservation.fence,
     );
     if (authorization.status !== 'SUBMISSION_STARTED') {
+      if (
+        authorization.reason === 'WHATSAPP_DISPATCH_DISABLED' ||
+        authorization.reason === 'WHATSAPP_INTEGRATION_NOT_READY'
+      ) {
+        await this.pauseOutboxEvent(
+          eventRef,
+          authorization.reason === 'WHATSAPP_DISPATCH_DISABLED'
+            ? 'whatsapp.dispatch_disabled'
+            : 'whatsapp.integration_not_ready',
+        );
+        return;
+      }
       if (authorization.reason === 'RECONCILIATION_REQUIRED') {
         await this.quarantineOutbox(
           eventRef,
@@ -235,6 +264,40 @@ export class WhatsAppOutboxDispatchService {
         throw new Error('WhatsApp outcome could not be durably recorded');
       }
     }
+  }
+
+  private async pauseOutboxEvent(
+    eventRef: OutboxReference,
+    failureCategory:
+      'whatsapp.dispatch_disabled' | 'whatsapp.integration_not_ready',
+  ): Promise<void> {
+    const claimedAttempts = eventRef.attempts;
+    if (
+      typeof claimedAttempts !== 'number' ||
+      !Number.isInteger(claimedAttempts) ||
+      claimedAttempts < 1
+    ) {
+      return;
+    }
+
+    await this.prisma.outboxEvent.updateMany({
+      where: {
+        tenantId: eventRef.tenantId,
+        id: eventRef.id,
+        eventType: 'whatsapp.send',
+        status: { in: [OutboxEventStatus.QUEUED, OutboxEventStatus.PUBLISHED] },
+        processedAt: null,
+        deadLetteredAt: null,
+        attempts: claimedAttempts,
+      },
+      data: {
+        status: OutboxEventStatus.QUEUED,
+        attempts: { decrement: 1 },
+        nextAttemptAt: null,
+        failureCategory,
+        updatedAt: eventRef.updatedAt ?? new Date(),
+      },
+    });
   }
 
   private recordSubmissionOutcome(

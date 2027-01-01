@@ -413,6 +413,7 @@ export const ApproveWhatsAppPolicyDtoPolicyType = {
   OPERATIONS_ACCESS: 'OPERATIONS_ACCESS',
   CAPACITY: 'CAPACITY',
   RETENTION: 'RETENTION',
+  EVIDENCE_EXPORT: 'EVIDENCE_EXPORT',
   SPEND: 'SPEND',
 } as const;
 
@@ -512,6 +513,15 @@ export const RunWhatsAppWebhookReconciliationDtoPhase = {
 export interface RunWhatsAppWebhookReconciliationDto {
   /** Select exactly one configured-size webhook inbox batch to process. */
   phase: RunWhatsAppWebhookReconciliationDtoPhase;
+}
+
+export interface PlaceWhatsAppEvidenceHoldDto {
+  webhookInboxId: string;
+  /**
+   * Opaque external reference only. Do not include legal text or personal data.
+   * @pattern ^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$
+   */
+  sourceReference: string;
 }
 
 export interface UpdatePolicyConfigurationDto {
@@ -24081,6 +24091,776 @@ export type WhatsAppOperationsControllerControlHistoryV1503 = {
   meta: WhatsAppOperationsControllerControlHistoryV1503Meta;
 };
 
+export type WhatsAppEvidenceControllerExportEvidenceV1200DataRecordsItem = {
+  recordReference: string;
+  normalizedStatus: string;
+  /** @nullable */
+  providerEventAt?: string | null;
+  receivedAt: string;
+  authenticated: boolean;
+  processingState: string;
+  /** @nullable */
+  processedAt?: string | null;
+  /** @nullable */
+  safeProcessingErrorCategory?: string | null;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1200Data = {
+  requestId: string;
+  generatedAt: string;
+  exportPolicyVersion: string;
+  /**
+   * @minimum 0
+   * @maximum 100
+   */
+  recordCount: number;
+  /** @minimum 0 */
+  totalAvailableCount: number;
+  truncated: boolean;
+  /** @maxItems 100 */
+  records: WhatsAppEvidenceControllerExportEvidenceV1200DataRecordsItem[];
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1200 = {
+  success: boolean;
+  data: WhatsAppEvidenceControllerExportEvidenceV1200Data;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1400ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1400 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1400Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1401ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1401 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1401Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1403ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1403 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1403Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1404ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1404 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1404Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1409ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1409 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1409Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1422ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1422 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1422Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1429ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1429 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1429Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerExportEvidenceV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerExportEvidenceV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerExportEvidenceV1503ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerExportEvidenceV1503 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerExportEvidenceV1503Error;
+  meta: WhatsAppEvidenceControllerExportEvidenceV1503Meta;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1200DataStatus =
+  (typeof WhatsAppEvidenceControllerRetentionDryRunV1200DataStatus)[keyof typeof WhatsAppEvidenceControllerRetentionDryRunV1200DataStatus];
+
+export const WhatsAppEvidenceControllerRetentionDryRunV1200DataStatus = {
+  READY: 'READY',
+  BLOCKED_NO_EFFECTIVE_POLICY: 'BLOCKED_NO_EFFECTIVE_POLICY',
+  BLOCKED_INVALID_POLICY: 'BLOCKED_INVALID_POLICY',
+} as const;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1200Data = {
+  requestId: string;
+  generatedAt: string;
+  status: WhatsAppEvidenceControllerRetentionDryRunV1200DataStatus;
+  /** @nullable */
+  retentionPolicyVersion?: string | null;
+  /**
+   * @minimum 1
+   * @nullable
+   */
+  minimumAgeMs?: number | null;
+  /** @nullable */
+  cutoffAt?: string | null;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  ageEligibleCount?: number | null;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  heldCount?: number | null;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  eligibleCount?: number | null;
+  deletionExecuted: false;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1200Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1200 = {
+  success: boolean;
+  data: WhatsAppEvidenceControllerRetentionDryRunV1200Data;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1200Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1400ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1400 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1400Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1401ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1401 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1401Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1403ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1403 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1403Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1404ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1404 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1404Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1409ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1409 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1409Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1422ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1422 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1422Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1429ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1429 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1429Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerRetentionDryRunV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerRetentionDryRunV1503ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerRetentionDryRunV1503 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerRetentionDryRunV1503Error;
+  meta: WhatsAppEvidenceControllerRetentionDryRunV1503Meta;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1201DataStatus =
+  (typeof WhatsAppEvidenceControllerPlaceLegalHoldV1201DataStatus)[keyof typeof WhatsAppEvidenceControllerPlaceLegalHoldV1201DataStatus];
+
+export const WhatsAppEvidenceControllerPlaceLegalHoldV1201DataStatus = {
+  ACTIVE: 'ACTIVE',
+} as const;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1201Data = {
+  holdId: string;
+  recordReference: string;
+  status: WhatsAppEvidenceControllerPlaceLegalHoldV1201DataStatus;
+  placedAt: string;
+  requestId: string;
+  created: boolean;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1201Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1201 = {
+  success: boolean;
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1201Data;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1201Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1400ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1400Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1400ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1400Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1400 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1400Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1400Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1401ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1401Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1401ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1401Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1401 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1401Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1401Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1403ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1403Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1403ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1403Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1403 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1403Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1403Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1404ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1404Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1404ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1404Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1404 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1404Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1404Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1409ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1409Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1409ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1409Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1409 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1409Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1409Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1422ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1422Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1422ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1422Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1422 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1422Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1422Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1429ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1429Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1429ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1429Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1429 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1429Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1429Meta;
+};
+
+/**
+ * @nullable
+ */
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1503ErrorDetails = {
+  [key: string]: unknown;
+} | null;
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1503Error = {
+  statusCode: number;
+  code: string;
+  message: string;
+  /** @nullable */
+  details?: WhatsAppEvidenceControllerPlaceLegalHoldV1503ErrorDetails;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1503Meta = {
+  timestamp: string;
+  path: string;
+  requestId: string;
+};
+
+export type WhatsAppEvidenceControllerPlaceLegalHoldV1503 = {
+  success: boolean;
+  error: WhatsAppEvidenceControllerPlaceLegalHoldV1503Error;
+  meta: WhatsAppEvidenceControllerPlaceLegalHoldV1503Meta;
+};
+
 export type ConfigurationControllerGetPublicConfigV1200DataTenant = {
   id: string;
   name: string;
@@ -34176,7 +34956,12 @@ export type whatsAppOperationsControllerPolicyHistoryV1Response =
   | whatsAppOperationsControllerPolicyHistoryV1ResponseError;
 
 export const getWhatsAppOperationsControllerPolicyHistoryV1Url = (
-  policyType: 'OPERATIONS_ACCESS' | 'CAPACITY' | 'RETENTION' | 'SPEND',
+  policyType:
+    | 'OPERATIONS_ACCESS'
+    | 'CAPACITY'
+    | 'RETENTION'
+    | 'EVIDENCE_EXPORT'
+    | 'SPEND',
 ) => {
   return `/api/v1/notifications/whatsapp/operations/policies/${policyType}/history`;
 };
@@ -34186,7 +34971,12 @@ export const getWhatsAppOperationsControllerPolicyHistoryV1Url = (
  * @summary Read tenant-scoped WhatsApp policy approval and audit history
  */
 export const whatsAppOperationsControllerPolicyHistoryV1 = async (
-  policyType: 'OPERATIONS_ACCESS' | 'CAPACITY' | 'RETENTION' | 'SPEND',
+  policyType:
+    | 'OPERATIONS_ACCESS'
+    | 'CAPACITY'
+    | 'RETENTION'
+    | 'EVIDENCE_EXPORT'
+    | 'SPEND',
   options?: RequestInit,
 ): Promise<whatsAppOperationsControllerPolicyHistoryV1Response> => {
   const res = await fetch(
@@ -34869,6 +35659,302 @@ export const whatsAppOperationsControllerControlHistoryV1 = async (
     status: res.status,
     headers: res.headers,
   } as whatsAppOperationsControllerControlHistoryV1Response;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response200 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1200;
+  status: 200;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response400 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1400;
+  status: 400;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response401 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1401;
+  status: 401;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response403 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1403;
+  status: 403;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response404 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1404;
+  status: 404;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response409 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1409;
+  status: 409;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response422 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1422;
+  status: 422;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response429 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1429;
+  status: 429;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response503 = {
+  data: WhatsAppEvidenceControllerExportEvidenceV1503;
+  status: 503;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1ResponseSuccess =
+  whatsAppEvidenceControllerExportEvidenceV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppEvidenceControllerExportEvidenceV1ResponseError = (
+  | whatsAppEvidenceControllerExportEvidenceV1Response400
+  | whatsAppEvidenceControllerExportEvidenceV1Response401
+  | whatsAppEvidenceControllerExportEvidenceV1Response403
+  | whatsAppEvidenceControllerExportEvidenceV1Response404
+  | whatsAppEvidenceControllerExportEvidenceV1Response409
+  | whatsAppEvidenceControllerExportEvidenceV1Response422
+  | whatsAppEvidenceControllerExportEvidenceV1Response429
+  | whatsAppEvidenceControllerExportEvidenceV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppEvidenceControllerExportEvidenceV1Response =
+  | whatsAppEvidenceControllerExportEvidenceV1ResponseSuccess
+  | whatsAppEvidenceControllerExportEvidenceV1ResponseError;
+
+export const getWhatsAppEvidenceControllerExportEvidenceV1Url = () => {
+  return `/api/v1/notifications/whatsapp/evidence/export`;
+};
+
+/**
+ * Requires an active same-tenant admin operator and a separate effective EVIDENCE_EXPORT policy. Returns at most 100 normalized webhook-inbox records; raw payloads and identifiers are omitted. The export is audited.
+ * @summary Export a bounded, redacted WhatsApp evidence report
+ */
+export const whatsAppEvidenceControllerExportEvidenceV1 = async (
+  options?: RequestInit,
+): Promise<whatsAppEvidenceControllerExportEvidenceV1Response> => {
+  const res = await fetch(getWhatsAppEvidenceControllerExportEvidenceV1Url(), {
+    ...options,
+    method: 'POST',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppEvidenceControllerExportEvidenceV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppEvidenceControllerExportEvidenceV1Response;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response200 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1200;
+  status: 200;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response400 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1400;
+  status: 400;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response401 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1401;
+  status: 401;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response403 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1403;
+  status: 403;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response404 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1404;
+  status: 404;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response409 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1409;
+  status: 409;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response422 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1422;
+  status: 422;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response429 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1429;
+  status: 429;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response503 = {
+  data: WhatsAppEvidenceControllerRetentionDryRunV1503;
+  status: 503;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1ResponseSuccess =
+  whatsAppEvidenceControllerRetentionDryRunV1Response200 & {
+    headers: Headers;
+  };
+export type whatsAppEvidenceControllerRetentionDryRunV1ResponseError = (
+  | whatsAppEvidenceControllerRetentionDryRunV1Response400
+  | whatsAppEvidenceControllerRetentionDryRunV1Response401
+  | whatsAppEvidenceControllerRetentionDryRunV1Response403
+  | whatsAppEvidenceControllerRetentionDryRunV1Response404
+  | whatsAppEvidenceControllerRetentionDryRunV1Response409
+  | whatsAppEvidenceControllerRetentionDryRunV1Response422
+  | whatsAppEvidenceControllerRetentionDryRunV1Response429
+  | whatsAppEvidenceControllerRetentionDryRunV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppEvidenceControllerRetentionDryRunV1Response =
+  | whatsAppEvidenceControllerRetentionDryRunV1ResponseSuccess
+  | whatsAppEvidenceControllerRetentionDryRunV1ResponseError;
+
+export const getWhatsAppEvidenceControllerRetentionDryRunV1Url = () => {
+  return `/api/v1/notifications/whatsapp/evidence/retention/dry-run`;
+};
+
+/**
+ * Requires an active same-tenant admin operator and an effective persisted RETENTION policy. Uses trusted database time, excludes active legal holds, appends an audit record, and never deletes or changes source evidence.
+ * @summary Run a non-destructive WhatsApp evidence retention assessment
+ */
+export const whatsAppEvidenceControllerRetentionDryRunV1 = async (
+  options?: RequestInit,
+): Promise<whatsAppEvidenceControllerRetentionDryRunV1Response> => {
+  const res = await fetch(getWhatsAppEvidenceControllerRetentionDryRunV1Url(), {
+    ...options,
+    method: 'POST',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppEvidenceControllerRetentionDryRunV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppEvidenceControllerRetentionDryRunV1Response;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response201 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1201;
+  status: 201;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response400 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1400;
+  status: 400;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response401 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1401;
+  status: 401;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response403 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1403;
+  status: 403;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response404 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1404;
+  status: 404;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response409 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1409;
+  status: 409;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response422 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1422;
+  status: 422;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response429 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1429;
+  status: 429;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response503 = {
+  data: WhatsAppEvidenceControllerPlaceLegalHoldV1503;
+  status: 503;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1ResponseSuccess =
+  whatsAppEvidenceControllerPlaceLegalHoldV1Response201 & {
+    headers: Headers;
+  };
+export type whatsAppEvidenceControllerPlaceLegalHoldV1ResponseError = (
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response400
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response401
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response403
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response404
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response409
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response422
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response429
+  | whatsAppEvidenceControllerPlaceLegalHoldV1Response503
+) & {
+  headers: Headers;
+};
+
+export type whatsAppEvidenceControllerPlaceLegalHoldV1Response =
+  | whatsAppEvidenceControllerPlaceLegalHoldV1ResponseSuccess
+  | whatsAppEvidenceControllerPlaceLegalHoldV1ResponseError;
+
+export const getWhatsAppEvidenceControllerPlaceLegalHoldV1Url = () => {
+  return `/api/v1/notifications/whatsapp/evidence/holds`;
+};
+
+/**
+ * Requires an active same-tenant admin operator. Accepts only an opaque bounded source reference. Holds are append-only and this API has no update, release, or delete operation.
+ * @summary Place an immutable legal hold on same-tenant webhook evidence
+ */
+export const whatsAppEvidenceControllerPlaceLegalHoldV1 = async (
+  placeWhatsAppEvidenceHoldDto: PlaceWhatsAppEvidenceHoldDto,
+  options?: RequestInit,
+): Promise<whatsAppEvidenceControllerPlaceLegalHoldV1Response> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Array.isArray(h)) return Object.fromEntries(h);
+    return h;
+  };
+  const res = await fetch(getWhatsAppEvidenceControllerPlaceLegalHoldV1Url(), {
+    ...options,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getHeaders(options?.headers),
+    },
+    body: JSON.stringify(placeWhatsAppEvidenceHoldDto),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+  const data: whatsAppEvidenceControllerPlaceLegalHoldV1Response['data'] = body
+    ? JSON.parse(body)
+    : {};
+  return {
+    data,
+    status: res.status,
+    headers: res.headers,
+  } as whatsAppEvidenceControllerPlaceLegalHoldV1Response;
 };
 
 export type configurationControllerGetPublicConfigV1Response200 = {

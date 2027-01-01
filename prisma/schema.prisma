@@ -255,6 +255,7 @@ model Tenant {
   whatsAppMessages                  WhatsAppMessage[]
   whatsAppSubmissionAttempts        WhatsAppSubmissionAttempt[]
   whatsAppWebhookInbox              WhatsAppWebhookInbox[]
+  whatsAppEvidenceLegalHolds        WhatsAppEvidenceLegalHold[]
   whatsAppCapacityAlertStates       WhatsAppCapacityAlertState[]
   notificationSubmissionStateEvents NotificationSubmissionStateEvent[]
 }
@@ -349,6 +350,7 @@ model User {
   whatsAppPolicyGrantRevocations    WhatsAppPolicyApproverGrantEvent[] @relation("WhatsAppPolicyGrantRevoker")
   whatsAppOperationalPolicies       WhatsAppOperationalPolicy[]        @relation("WhatsAppPolicyCreator")
   whatsAppSpendLedgerEvents         WhatsAppSpendLedgerEvent[]         @relation("WhatsAppSpendLedgerActor")
+  whatsAppEvidenceHoldsPlaced       WhatsAppEvidenceLegalHold[]        @relation("WhatsAppEvidenceHoldPlacer")
 
   @@unique([tenantId, username])
   @@unique([tenantId, id])
@@ -1846,7 +1848,7 @@ model WhatsAppSubmissionAttempt {
 }
 
 model WhatsAppWebhookInbox {
-  id                          String                    @id @default(uuid())
+  id                          String                      @id @default(uuid())
   tenantId                    String
   integrationId               String
   messageId                   String?
@@ -1854,18 +1856,38 @@ model WhatsAppWebhookInbox {
   providerMessageId           String?
   normalizedStatus            String
   providerEventAt             DateTime?
-  receivedAt                  DateTime                  @default(now())
+  receivedAt                  DateTime                    @default(now())
   authenticated               Boolean
-  processingState             String                    @default("PENDING")
+  processingState             String                      @default("PENDING")
   processedAt                 DateTime?
   safeProcessingErrorCategory String?
-  tenant                      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  integration                 WhatsAppTenantIntegration @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
-  message                     WhatsAppMessage?          @relation(fields: [tenantId, integrationId, messageId], references: [tenantId, integrationId, id], onDelete: Restrict)
+  tenant                      Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  integration                 WhatsAppTenantIntegration   @relation(fields: [tenantId, integrationId], references: [tenantId, id], onDelete: Restrict)
+  message                     WhatsAppMessage?            @relation(fields: [tenantId, integrationId, messageId], references: [tenantId, integrationId, id], onDelete: Restrict)
+  legalHolds                  WhatsAppEvidenceLegalHold[]
 
   @@unique([tenantId, deduplicationKey])
   @@unique([tenantId, id])
   @@index([tenantId, processingState, receivedAt])
+}
+
+/// Append-only same-tenant legal hold for one webhook-inbox evidence record.
+/// No application release/update/delete operation is intentionally provided.
+model WhatsAppEvidenceLegalHold {
+  id              String               @id @default(uuid())
+  tenantId        String
+  webhookInboxId  String
+  sourceReference String
+  placedByUserId  String
+  placedAt        DateTime             @default(now())
+  requestId       String               @unique
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  webhookInbox    WhatsAppWebhookInbox @relation(fields: [tenantId, webhookInboxId], references: [tenantId, id], onDelete: Restrict)
+  placedBy        User                 @relation("WhatsAppEvidenceHoldPlacer", fields: [tenantId, placedByUserId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, webhookInboxId])
+  @@index([tenantId, placedAt])
 }
 
 model WhatsAppCapacityAlertState {
@@ -1893,6 +1915,7 @@ enum WhatsAppPolicyType {
   OPERATIONS_ACCESS
   CAPACITY
   RETENTION
+  EVIDENCE_EXPORT
   SPEND
 }
 

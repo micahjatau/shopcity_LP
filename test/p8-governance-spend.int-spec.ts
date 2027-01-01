@@ -691,6 +691,73 @@ describeP8(
       ).toBe(1);
     });
 
+    it('denies unapproved operators and cross-tenant dispatch-control changes', async () => {
+      const unauthorized = await createFixture(0);
+      const operations = new WhatsAppOperationsService(
+        prisma,
+        { get: jest.fn().mockReturnValue(false) } as never,
+        new AuditService(prisma),
+        new WhatsAppOperationsSignals(),
+        policyService,
+      );
+      await expect(
+        operations.updateDispatchControl(
+          context(unauthorized),
+          unauthorized.integrationId,
+          {
+            enabled: false,
+            expectedRevision: 0,
+            reasonCode: 'EMERGENCY_ACTION',
+          },
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      await expect(
+        prisma.whatsAppDispatchControl.findUniqueOrThrow({
+          where: {
+            tenantId_integrationId: {
+              tenantId: unauthorized.tenantId,
+              integrationId: unauthorized.integrationId,
+            },
+          },
+        }),
+      ).resolves.toMatchObject({ enabled: true });
+      await expect(
+        prisma.whatsAppDispatchControlEvent.count({
+          where: { tenantId: unauthorized.tenantId },
+        }),
+      ).resolves.toBe(0);
+
+      const authorized = await createFixture(0);
+      await createSpendApprover(authorized);
+      const foreign = await createFixture(0);
+      await expect(
+        operations.updateDispatchControl(
+          context(authorized),
+          foreign.integrationId,
+          {
+            enabled: false,
+            expectedRevision: 0,
+            reasonCode: 'EMERGENCY_ACTION',
+          },
+        ),
+      ).rejects.toMatchObject({ status: 404 });
+      await expect(
+        prisma.whatsAppDispatchControl.findUniqueOrThrow({
+          where: {
+            tenantId_integrationId: {
+              tenantId: foreign.tenantId,
+              integrationId: foreign.integrationId,
+            },
+          },
+        }),
+      ).resolves.toMatchObject({ enabled: true });
+      await expect(
+        prisma.whatsAppDispatchControlEvent.count({
+          where: { tenantId: foreign.tenantId },
+        }),
+      ).resolves.toBe(0);
+    });
+
     it('commits control state, immutable event and matching audit correlation atomically', async () => {
       const fixture = await createFixture(0);
       await createSpendApprover(fixture);
@@ -756,7 +823,7 @@ describeP8(
       ).resolves.toMatchObject({ changed: false, enabled: false });
     });
 
-    it('commits emergency disable before P6 authorization and preserves the reserved route', async () => {
+    it('commits emergency disable before P6 authorization and releases the pre-submit reservation', async () => {
       const fixture = await createFixture(1);
       await createSpendApprover(fixture);
       const message = fixture.messages[0];
@@ -844,10 +911,12 @@ describeP8(
             where: { id: persistedMessage.routingDecisionId },
           });
         expect(persistedMessage.submissionState).toBe('NEVER_SUBMITTED');
-        expect(persistedMessage.reservationState).toBe('ACTIVE');
+        expect(persistedMessage.reservationState).toBe('NONE');
         expect(route.submissionState).toBe('NEVER_SUBMITTED');
-        expect(route.reservationState).toBe('ACTIVE');
-        expect(route.reservationOwnerId).toBe(ownerId);
+        expect(route.reservationState).toBe('NONE');
+        expect(route.reservationOwnerId).toBeNull();
+        expect(route.reservationTokenHash).toBeNull();
+        expect(route.reservationExpiresAt).toBeNull();
         expect(route.reservationFence).toBe(reserved.fence);
         expect(route.reconciliationRequired).toBe(false);
         expect(
@@ -982,8 +1051,11 @@ describeP8(
             where: { id: queuedPersistedMessage.routingDecisionId },
           });
         expect(queuedPersistedMessage.submissionState).toBe('NEVER_SUBMITTED');
-        expect(queuedPersistedMessage.reservationState).toBe('ACTIVE');
-        expect(queuedRoute.reservationOwnerId).toBe(queuedOwnerId);
+        expect(queuedPersistedMessage.reservationState).toBe('NONE');
+        expect(queuedRoute.reservationState).toBe('NONE');
+        expect(queuedRoute.reservationOwnerId).toBeNull();
+        expect(queuedRoute.reservationTokenHash).toBeNull();
+        expect(queuedRoute.reservationExpiresAt).toBeNull();
         expect(queuedRoute.reservationFence).toBe(queuedReservation.fence);
         expect(queuedRoute.reconciliationRequired).toBe(false);
         expect(
@@ -1132,6 +1204,175 @@ describeP8(
         status: 'DENIED',
         reason: 'RECONCILIATION_REQUIRED',
       });
+    });
+
+    it('keeps status intake available after disable while denying fresh queued work', async () => {
+      const fixture = await createFixture(2);
+      await createSpendApprover(fixture);
+      const [acceptedMessage, queuedMessage] = fixture.messages;
+      if (!acceptedMessage || !queuedMessage)
+        throw new Error('missing synthetic messages');
+      const submission = new NotificationSubmissionService(prisma);
+      const acceptedOwnerId = randomUUID();
+      const acceptedReservation = await submission.reserve(
+        acceptedMessage.identity,
+        'WHATSAPP',
+        acceptedOwnerId,
+        120_000,
+      );
+      if (acceptedReservation.status !== 'RESERVED')
+        throw new Error('synthetic accepted reservation failed');
+      const acceptedStart = await submission.beginSubmission(
+        acceptedMessage.identity,
+        acceptedOwnerId,
+        acceptedReservation.token,
+        acceptedReservation.fence,
+      );
+      expect(acceptedStart.status).toBe('SUBMISSION_STARTED');
+      await expect(
+        submission.recordOutcome(
+          acceptedMessage.identity,
+          acceptedOwnerId,
+          acceptedReservation.token,
+          acceptedReservation.fence,
+          {
+            kind: 'provider-accepted',
+            providerMessageId: 'wamid.synthetic-after-disable',
+          },
+        ),
+      ).resolves.toMatchObject({
+        status: 'RECORDED',
+        submissionState: 'PROVIDER_ACCEPTED',
+      });
+
+      const operations = new WhatsAppOperationsService(
+        prisma,
+        { get: jest.fn().mockReturnValue(false) } as never,
+        new AuditService(prisma),
+        new WhatsAppOperationsSignals(),
+        policyService,
+      );
+      await expect(
+        operations.updateDispatchControl(
+          context(fixture),
+          fixture.integrationId,
+          {
+            enabled: false,
+            expectedRevision: 0,
+            reasonCode: 'EMERGENCY_ACTION',
+          },
+        ),
+      ).resolves.toMatchObject({ changed: true, enabled: false });
+
+      await expect(
+        submission.reserve(
+          queuedMessage.identity,
+          'WHATSAPP',
+          randomUUID(),
+          120_000,
+        ),
+      ).resolves.toMatchObject({
+        status: 'DENIED',
+        reason: 'WHATSAPP_DISPATCH_DISABLED',
+      });
+
+      const integration: WhatsAppWebhookIntegration =
+        await prisma.whatsAppTenantIntegration.findFirstOrThrow({
+          where: { id: fixture.integrationId, tenantId: fixture.tenantId },
+          select: {
+            id: true,
+            tenantId: true,
+            wabaId: true,
+            phoneNumberId: true,
+            appSecretReference: true,
+            verificationTokenReference: true,
+          },
+        });
+      const signals = new WhatsAppOperationsSignals();
+      const webhook = new WhatsAppWebhookService(
+        prisma,
+        { resolveSecret: () => Promise.resolve(null) },
+        {
+          rateLimit: null,
+          rateWindowMs: null,
+          maxConcurrentRequests: null,
+          concurrencyLeaseMs: null,
+          maxPendingPerIntegration: 20,
+          maxRetainedInboxRowsPerIntegration: 50,
+          workerBatchSize: 20,
+        },
+        signals,
+        policyService,
+      );
+      const reconciliation = new WhatsAppWebhookReconciliationService(
+        prisma,
+        new AuditService(prisma),
+        policyService,
+        signals,
+        webhook,
+      );
+      const payload = {
+        object: 'whatsapp_business_account',
+        entry: [
+          {
+            id: integration.wabaId,
+            changes: [
+              {
+                field: 'messages',
+                value: {
+                  messaging_product: 'whatsapp',
+                  metadata: { phone_number_id: integration.phoneNumberId },
+                  statuses: [
+                    {
+                      id: 'wamid.synthetic-after-disable',
+                      status: 'delivered',
+                      timestamp: '1797897600',
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      };
+      await expect(
+        webhook.acceptAuthenticatedPayload(
+          integration,
+          payload,
+          Buffer.from(JSON.stringify(payload)),
+        ),
+      ).resolves.toMatchObject({ persisted: 1, quarantined: 0 });
+      await expect(
+        reconciliation.runManualBatch(
+          context(fixture),
+          fixture.integrationId,
+          'PENDING',
+        ),
+      ).resolves.toMatchObject({ processed: 1, unresolved: 0 });
+
+      const persisted = await prisma.whatsAppMessage.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: acceptedMessage.messageId,
+          },
+        },
+      });
+      expect(persisted).toMatchObject({
+        submissionState: 'PROVIDER_ACCEPTED',
+        deliveryStatus: 'DELIVERED',
+        providerMessageId: 'wamid.synthetic-after-disable',
+      });
+      expect(
+        await prisma.whatsAppWebhookInbox.count({
+          where: {
+            tenantId: fixture.tenantId,
+            integrationId: fixture.integrationId,
+            providerMessageId: 'wamid.synthetic-after-disable',
+            processingState: 'PROCESSED',
+          },
+        }),
+      ).toBe(1);
     });
 
     it('rolls back a dispatch-control transition when its audit append fails', async () => {

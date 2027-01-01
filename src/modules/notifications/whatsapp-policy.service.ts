@@ -664,6 +664,9 @@ export class WhatsAppPolicyService {
           typeof document.minimumAgeMs === 'number' &&
           document.minimumAgeMs > 0;
         break;
+      case WhatsAppPolicyType.EVIDENCE_EXPORT:
+        valid = keys === 'enabled' && document.enabled === true;
+        break;
       case WhatsAppPolicyType.SPEND:
         valid = validateSpendDocument(document, keys);
         break;

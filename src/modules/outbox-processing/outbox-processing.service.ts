@@ -20,6 +20,8 @@ export type OutboxBatchResult = {
 type ClaimedOutboxEvent = {
   id: string;
   tenantId: string;
+  attempts: number;
+  updatedAt: Date;
 };
 
 type ClaimedBatch = {
@@ -280,7 +282,7 @@ export class OutboxProcessingService {
             "updatedAt" = (${now}::timestamptz AT TIME ZONE 'UTC')
         FROM candidates
         WHERE event."id" = candidates."id"
-        RETURNING event."id", event."tenantId"
+        RETURNING event."id", event."tenantId", event."attempts", event."updatedAt"
       `);
       return { events, deadLettered: exhausted.length };
     });

@@ -99,8 +99,11 @@ describeP3b('NotificationSubmissionService (task-owned PostgreSQL)', () => {
       parsed.pathname === `/${expectedP9Database}` &&
       parsed.username === expectedP9User &&
       parsed.password.length > 0 &&
-      queryParameters.length === 1 &&
-      queryParameters[0] === 'schema' &&
+      (queryParameters.length === 1 ||
+        (queryParameters.length === 2 &&
+          queryParameters.includes('schema') &&
+          queryParameters.includes('connection_limit') &&
+          parsed.searchParams.get('connection_limit') === '10')) &&
       parsed.searchParams.get('schema') === 'public';
     if (!isLegacyP3bTarget && !isAuthorizedP9Target) {
       throw new Error(
@@ -285,9 +288,12 @@ describeP3b('NotificationSubmissionService (task-owned PostgreSQL)', () => {
       status: 'DENIED',
       reason: 'WHATSAPP_INTEGRATION_NOT_READY',
     });
-    expect((await routeState(fixture.routeId)).submissionState).toBe(
-      'NEVER_SUBMITTED',
-    );
+    const route = await routeState(fixture.routeId);
+    expect(route.submissionState).toBe('NEVER_SUBMITTED');
+    expect(route.reservationState).toBe('NONE');
+    expect(route.reservationOwnerId).toBeNull();
+    expect(route.reservationTokenHash).toBeNull();
+    expect(route.reservationFence).toBe(lease.fence);
   });
 
   it('uses the committed integration phone-number mapping after waiting for its lock', async () => {
@@ -466,9 +472,12 @@ describeP3b('NotificationSubmissionService (task-owned PostgreSQL)', () => {
       status: 'DENIED',
       reason: 'WHATSAPP_DISPATCH_DISABLED',
     });
-    expect((await routeState(fixture.routeId)).submissionState).toBe(
-      'NEVER_SUBMITTED',
-    );
+    const route = await routeState(fixture.routeId);
+    expect(route.submissionState).toBe('NEVER_SUBMITTED');
+    expect(route.reservationState).toBe('NONE');
+    expect(route.reservationOwnerId).toBeNull();
+    expect(route.reservationTokenHash).toBeNull();
+    expect(route.reservationFence).toBe(lease.fence);
   });
 
   it('denies template disablement committed while authorization waits for the exact template lock', async () => {

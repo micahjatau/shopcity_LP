@@ -181,6 +181,54 @@ async function createFixture(label: string): Promise<Fixture> {
   return { tenantId, branchId, customerId, phone };
 }
 
+async function createWhatsAppDispatchArtifacts(
+  fixture: Fixture,
+  routeId: string,
+): Promise<void> {
+  const integrationId = randomUUID();
+  const templateBindingId = randomUUID();
+  await prisma.$executeRaw`
+    INSERT INTO "WhatsAppTenantIntegration" (
+      "id", "tenantId", "wabaId", "phoneNumberId", "enabled",
+      "accessTokenSecretReference", "createdAt"
+    ) VALUES (
+      ${integrationId}, ${fixture.tenantId}, ${`p4a-waba-${integrationId}`},
+      ${`p4a-phone-${integrationId}`}, TRUE, 'test://synthetic-token', now()
+    )
+  `;
+  await prisma.$executeRaw`
+    INSERT INTO "WhatsAppDispatchControl" (
+      "id", "tenantId", "integrationId", "enabled", "changedAt"
+    ) VALUES (${randomUUID()}, ${fixture.tenantId}, ${integrationId}, TRUE, now())
+  `;
+  await prisma.$executeRaw`
+    INSERT INTO "WhatsAppTemplateBinding" (
+      "id", "tenantId", "integrationId", "notificationType", "templateId",
+      "templateName", "language", "category", "version", "status", "enabled",
+      "approvedAt", "statusVerifiedAt", "parameterFormat", "expectedParameters",
+      "approvedContentHash"
+    ) VALUES (
+      ${templateBindingId}, ${fixture.tenantId}, ${integrationId},
+      ${notificationType}::"NotificationType", 'p4a-synthetic-template-id',
+      'shopcity_earn_confirmed_v1', 'en_US', 'UTILITY', 1,
+      'APPROVED'::"WhatsAppTemplateStatus", TRUE, now(), now(), 'POSITIONAL',
+      ${JSON.stringify(['receiptId', 'creditAmount'])}::jsonb,
+      ${getWhatsAppTemplateContentHash('earn-confirmed')}
+    )
+  `;
+  await prisma.$executeRaw`
+    INSERT INTO "WhatsAppMessage" (
+      "id", "tenantId", "customerId", "routingDecisionId", "integrationId",
+      "templateBindingId", "templateNameSnapshot", "templateLanguageSnapshot",
+      "reservationState"
+    ) VALUES (
+      ${randomUUID()}, ${fixture.tenantId}, ${fixture.customerId}, ${routeId},
+      ${integrationId}, ${templateBindingId}, 'shopcity_earn_confirmed_v1', 'en_US',
+      'NONE'::"ReservationState"
+    )
+  `;
+}
+
 async function getConsent(fixture: Fixture) {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -1298,6 +1346,7 @@ describeP4a(
           'ROUTE_SELECTED', ${preference.currentEventId}, ${consent.currentEventId}
         )
       `;
+      await createWhatsAppDispatchArtifacts(fixture, routeId);
       const reservation = await submissions.reserve(
         identity,
         'WHATSAPP',
@@ -1366,6 +1415,7 @@ describeP4a(
           'ROUTE_SELECTED', ${preference.currentEventId}, ${consent.currentEventId}
         )
       `;
+      await createWhatsAppDispatchArtifacts(fixture, routeId);
       const reservation = await submissions.reserve(
         identity,
         'WHATSAPP',
@@ -1384,48 +1434,6 @@ describeP4a(
           ${notificationType}::"NotificationType", ${routeId}, 1,
           'WHATSAPP'::"NotificationChannel", 'ROUTE_SELECTED', 'route', 'ROUTE_SELECTED',
           ${preference.currentEventId}, ${consent.currentEventId}
-        )
-      `;
-      const integrationId = randomUUID();
-      const templateBindingId = randomUUID();
-      await prisma.$executeRaw`
-        INSERT INTO "WhatsAppTenantIntegration" (
-          "id", "tenantId", "wabaId", "phoneNumberId", "enabled",
-          "accessTokenSecretReference", "createdAt"
-        ) VALUES (
-          ${integrationId}, ${fixture.tenantId}, ${`p4a-waba-${integrationId}`},
-          ${`p4a-phone-${integrationId}`}, TRUE, 'test://synthetic-token', now()
-        )
-      `;
-      await prisma.$executeRaw`
-        INSERT INTO "WhatsAppDispatchControl" (
-          "id", "tenantId", "integrationId", "enabled", "changedAt"
-        ) VALUES (${randomUUID()}, ${fixture.tenantId}, ${integrationId}, TRUE, now())
-      `;
-      await prisma.$executeRaw`
-        INSERT INTO "WhatsAppTemplateBinding" (
-          "id", "tenantId", "integrationId", "notificationType", "templateId",
-          "templateName", "language", "category", "version", "status", "enabled",
-          "approvedAt", "statusVerifiedAt", "parameterFormat", "expectedParameters",
-          "approvedContentHash"
-        ) VALUES (
-          ${templateBindingId}, ${fixture.tenantId}, ${integrationId},
-          ${notificationType}::"NotificationType", 'p4a-synthetic-template-id',
-          'shopcity_earn_confirmed_v1', 'en_US', 'UTILITY', 1,
-          'APPROVED'::"WhatsAppTemplateStatus", TRUE, now(), now(), 'POSITIONAL',
-          ${JSON.stringify(['receiptId', 'creditAmount'])}::jsonb,
-          ${getWhatsAppTemplateContentHash('earn-confirmed')}
-        )
-      `;
-      await prisma.$executeRaw`
-        INSERT INTO "WhatsAppMessage" (
-          "id", "tenantId", "customerId", "routingDecisionId", "integrationId",
-          "templateBindingId", "templateNameSnapshot", "templateLanguageSnapshot",
-          "reservationState"
-        ) VALUES (
-          ${randomUUID()}, ${fixture.tenantId}, ${fixture.customerId}, ${routeId},
-          ${integrationId}, ${templateBindingId}, 'shopcity_earn_confirmed_v1', 'en_US',
-          'ACTIVE'::"ReservationState"
         )
       `;
       expect(

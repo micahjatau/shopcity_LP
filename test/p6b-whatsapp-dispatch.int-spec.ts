@@ -354,15 +354,19 @@ describeP6b('P6-B WhatsApp F11 dispatch (task-owned PostgreSQL)', () => {
     ).toBe(0);
   });
 
-  it('suppresses when the tenant dispatch control is disabled before authorization', async () => {
+  it('pauses queued work while disabled and resumes it after re-enable', async () => {
     const fixture = await createWhatsAppFixture(false);
-    const sendTemplate = jest.fn();
+    const sendTemplate = jest.fn().mockResolvedValue({
+      kind: 'provider-accepted',
+      providerMessageId: 'wamid.synthetic-resumed',
+    });
     const provider = { sendTemplate } as unknown as WhatsAppProvider;
     const f11 = createF11(new NotificationSubmissionService(prisma), provider);
+    const pausedAt = new Date();
 
-    await expect(f11.processBatch('whatsapp.send')).resolves.toMatchObject({
+    await expect(f11.processBatch('whatsapp.send', pausedAt)).resolves.toEqual({
       claimed: 1,
-      completed: 1,
+      completed: 0,
       retried: 0,
       deadLettered: 0,
     });
@@ -373,7 +377,277 @@ describeP6b('P6-B WhatsApp F11 dispatch (task-owned PostgreSQL)', () => {
           tenantId_id: { tenantId: fixture.tenantId, id: fixture.messageId },
         },
       }),
-    ).resolves.toMatchObject({ deliveryStatus: 'SUPPRESSED' });
+    ).resolves.toMatchObject({
+      submissionState: 'NEVER_SUBMITTED',
+      reservationState: 'NONE',
+      deliveryStatus: 'QUEUED',
+      reconciliationRequired: false,
+    });
+    await expect(
+      prisma.notificationRoutingDecision.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenantId, id: fixture.routeId },
+        },
+      }),
+    ).resolves.toMatchObject({ intentDisposition: 'OPEN' });
+    await expect(
+      prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: fixture.outboxEventId,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: 'QUEUED',
+      attempts: 0,
+      processedAt: null,
+      deadLetteredAt: null,
+      nextAttemptAt: null,
+    });
+
+    for (let retry = 1; retry <= 6; retry += 1) {
+      await expect(
+        f11.processBatch(
+          'whatsapp.send',
+          new Date(pausedAt.getTime() + retry * 61_000),
+        ),
+      ).resolves.toEqual({
+        claimed: 1,
+        completed: 0,
+        retried: 0,
+        deadLettered: 0,
+      });
+    }
+    await expect(
+      prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: fixture.outboxEventId,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: 'QUEUED',
+      attempts: 0,
+      deadLetteredAt: null,
+    });
+
+    await prisma.whatsAppDispatchControl.updateMany({
+      where: {
+        tenantId: fixture.tenantId,
+        integrationId: fixture.integrationId,
+      },
+      data: { enabled: true },
+    });
+    await expect(
+      f11.processBatch(
+        'whatsapp.send',
+        new Date(pausedAt.getTime() + 7 * 61_000),
+      ),
+    ).resolves.toMatchObject({ claimed: 1, completed: 1, deadLettered: 0 });
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a pre-submit reservation when control disables before authorization', async () => {
+    const fixture = await createWhatsAppFixture();
+    const submission = new NotificationSubmissionService(prisma);
+    const reservation = await submission.reserve(
+      fixture.identity,
+      'WHATSAPP',
+      randomUUID(),
+      120_000,
+    );
+    expect(reservation.status).toBe('RESERVED');
+    await prisma.whatsAppDispatchControl.updateMany({
+      where: {
+        tenantId: fixture.tenantId,
+        integrationId: fixture.integrationId,
+        enabled: true,
+      },
+      data: { enabled: false },
+    });
+
+    const sendTemplate = jest.fn();
+    const f11 = createF11(submission, {
+      sendTemplate,
+    });
+    await expect(f11.processBatch('whatsapp.send')).resolves.toMatchObject({
+      claimed: 1,
+      completed: 0,
+      deadLettered: 0,
+    });
+    expect(sendTemplate).not.toHaveBeenCalled();
+    await expect(
+      prisma.notificationRoutingDecision.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenantId, id: fixture.routeId },
+        },
+      }),
+    ).resolves.toMatchObject({
+      intentDisposition: 'OPEN',
+      submissionState: 'NEVER_SUBMITTED',
+      reservationState: 'ACTIVE',
+    });
+    await expect(
+      prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: fixture.outboxEventId,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: 'QUEUED',
+      attempts: 0,
+      processedAt: null,
+      deadLetteredAt: null,
+    });
+  });
+
+  it('pauses queued work when the tenant integration is disabled', async () => {
+    const fixture = await createWhatsAppFixture();
+    await prisma.whatsAppTenantIntegration.updateMany({
+      where: {
+        tenantId: fixture.tenantId,
+        id: fixture.integrationId,
+        enabled: true,
+      },
+      data: { enabled: false },
+    });
+    const sendTemplate = jest.fn();
+    const f11 = createF11(new NotificationSubmissionService(prisma), {
+      sendTemplate,
+    });
+
+    await expect(f11.processBatch('whatsapp.send')).resolves.toMatchObject({
+      claimed: 1,
+      completed: 0,
+      deadLettered: 0,
+    });
+    expect(sendTemplate).not.toHaveBeenCalled();
+    await expect(
+      prisma.notificationRoutingDecision.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenantId, id: fixture.routeId },
+        },
+      }),
+    ).resolves.toMatchObject({
+      intentDisposition: 'OPEN',
+      submissionState: 'NEVER_SUBMITTED',
+    });
+    await expect(
+      prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: fixture.outboxEventId,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: 'QUEUED',
+      attempts: 0,
+      processedAt: null,
+      deadLetteredAt: null,
+    });
+  });
+
+  it('releases the pre-submit reservation on disable and resumes after re-enable recovery threshold', async () => {
+    const fixture = await createWhatsAppFixture();
+    const submission = new NotificationSubmissionService(prisma);
+    const beginSubmission = submission.beginSubmission.bind(submission);
+    jest
+      .spyOn(submission, 'beginSubmission')
+      .mockImplementationOnce(async (...args) => {
+        const changed = await prisma.whatsAppDispatchControl.updateMany({
+          where: {
+            tenantId: fixture.tenantId,
+            integrationId: fixture.integrationId,
+            enabled: true,
+          },
+          data: { enabled: false },
+        });
+        expect(changed.count).toBe(1);
+        return beginSubmission(...args);
+      });
+
+    const sendTemplate = jest.fn();
+    const f11 = createF11(submission, {
+      sendTemplate,
+    });
+    await expect(f11.processBatch('whatsapp.send')).resolves.toMatchObject({
+      claimed: 1,
+      completed: 0,
+      deadLettered: 0,
+    });
+
+    expect(sendTemplate).not.toHaveBeenCalled();
+    await expect(
+      prisma.notificationRoutingDecision.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenantId, id: fixture.routeId },
+        },
+      }),
+    ).resolves.toMatchObject({
+      intentDisposition: 'OPEN',
+      submissionState: 'NEVER_SUBMITTED',
+      reservationState: 'NONE',
+      reservationOwnerId: null,
+      reservationTokenHash: null,
+      reservationExpiresAt: null,
+    });
+    await expect(
+      prisma.whatsAppMessage.findUniqueOrThrow({
+        where: {
+          tenantId_id: { tenantId: fixture.tenantId, id: fixture.messageId },
+        },
+      }),
+    ).resolves.toMatchObject({
+      submissionState: 'NEVER_SUBMITTED',
+      reservationState: 'NONE',
+      reconciliationRequired: false,
+    });
+    await expect(
+      prisma.outboxEvent.findUniqueOrThrow({
+        where: {
+          tenantId_id: {
+            tenantId: fixture.tenantId,
+            id: fixture.outboxEventId,
+          },
+        },
+      }),
+    ).resolves.toMatchObject({
+      status: 'QUEUED',
+      attempts: 0,
+      processedAt: null,
+      deadLetteredAt: null,
+    });
+
+    sendTemplate.mockResolvedValue({
+      kind: 'provider-accepted',
+      providerMessageId: 'wamid.synthetic-reenabled',
+    });
+    await prisma.whatsAppDispatchControl.updateMany({
+      where: {
+        tenantId: fixture.tenantId,
+        integrationId: fixture.integrationId,
+        enabled: false,
+      },
+      data: { enabled: true },
+    });
+    const recoveryAt = new Date(Date.now() + 60_001);
+    await expect(
+      f11.processBatch('whatsapp.send', recoveryAt),
+    ).resolves.toMatchObject({
+      claimed: 1,
+      completed: 1,
+      deadLettered: 0,
+    });
+    expect(sendTemplate).toHaveBeenCalledTimes(1);
   });
 
   it('suppresses an expired credit-expiry reminder before submission', async () => {

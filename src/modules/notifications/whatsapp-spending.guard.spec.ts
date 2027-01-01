@@ -43,6 +43,25 @@ describe('assessWhatsAppSpend', () => {
     ).toMatchObject({ status: 'BLOCKED_HARD_LIMIT' });
   });
 
+  it('treats the spend-period start as inclusive and the end as exclusive', () => {
+    const assessAt = (at: Date) =>
+      assessWhatsAppSpend({
+        policy,
+        accruedSpendMinorUnits: '0',
+        requestedMessages: 1,
+        now: at,
+      }).status;
+
+    expect(assessAt(policy.periodStart)).toBe('AUTHORIZED');
+    expect(assessAt(new Date(policy.periodEnd.getTime() - 1))).toBe(
+      'AUTHORIZED',
+    );
+    expect(assessAt(new Date(policy.periodStart.getTime() - 1))).toBe(
+      'BLOCKED_OUTSIDE_PERIOD',
+    );
+    expect(assessAt(policy.periodEnd)).toBe('BLOCKED_OUTSIDE_PERIOD');
+  });
+
   it('blocks missing approval and malformed, floating-point, or stale policy values', () => {
     expect(
       assessWhatsAppSpend({
@@ -68,6 +87,21 @@ describe('assessWhatsAppSpend', () => {
         now: policy.periodEnd,
       }).status,
     ).toBe('BLOCKED_OUTSIDE_PERIOD');
+  });
+
+  it('does not round or implicitly convert an unapproved FX amount', () => {
+    expect(
+      assessWhatsAppSpend({
+        policy: {
+          ...policy,
+          currency: 'USD',
+          unitCostMinorUnits: '25.5',
+        },
+        accruedSpendMinorUnits: '0',
+        requestedMessages: 1,
+        now,
+      }).status,
+    ).toBe('BLOCKED_INVALID_POLICY');
   });
 
   it('keeps the production spend guard fail-closed when no ledger is wired', async () => {

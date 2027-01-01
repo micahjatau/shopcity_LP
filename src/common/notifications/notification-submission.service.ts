@@ -48,7 +48,9 @@ export type NotificationReservationDenied = {
     | 'INVALID_INPUT'
     | 'POLICY_NOT_ROUTE'
     | 'FALLBACK_NOT_AUTHORIZED'
-    | 'NON_SUBMISSION_NOT_PROVEN';
+    | 'NON_SUBMISSION_NOT_PROVEN'
+    | 'WHATSAPP_INTEGRATION_NOT_READY'
+    | 'WHATSAPP_DISPATCH_DISABLED';
 };
 
 export type NotificationReservationResult =
@@ -692,6 +694,17 @@ export class NotificationSubmissionService {
           !integration.enabled ||
           !integration.accessTokenSecretReference?.trim()
         ) {
+          const released = await this.releaseBeforeSubmissionInTransaction(
+            tx,
+            identity,
+            ownerId,
+            token,
+            fence,
+            'whatsapp.integration_not_ready',
+          );
+          if (released.status === 'DENIED') {
+            return { status: 'DENIED', reason: released.reason };
+          }
           return {
             status: 'DENIED',
             reason: 'WHATSAPP_INTEGRATION_NOT_READY',
@@ -708,6 +721,17 @@ export class NotificationSubmissionService {
           `,
         );
         if (controls.length !== 1 || controls[0]?.enabled !== true) {
+          const released = await this.releaseBeforeSubmissionInTransaction(
+            tx,
+            identity,
+            ownerId,
+            token,
+            fence,
+            'whatsapp.dispatch_disabled',
+          );
+          if (released.status === 'DENIED') {
+            return { status: 'DENIED', reason: released.reason };
+          }
           return {
             status: 'DENIED',
             reason: 'WHATSAPP_DISPATCH_DISABLED',
@@ -1423,6 +1447,40 @@ export class NotificationSubmissionService {
       reservationTokenHash: null,
       reservationExpiresAt: null,
     });
+    if (route.channel === 'WHATSAPP') {
+      const message = await tx.whatsAppMessage.findFirst({
+        where: {
+          tenantId: route.tenantId,
+          customerId: route.customerId,
+          routingDecisionId: route.id,
+        },
+        select: {
+          id: true,
+          submissionState: true,
+          reservationState: true,
+          reconciliationRequired: true,
+        },
+      });
+      if (message) {
+        const messageUpdate = await tx.whatsAppMessage.updateMany({
+          where: {
+            tenantId: route.tenantId,
+            id: message.id,
+            customerId: route.customerId,
+            routingDecisionId: route.id,
+            submissionState: route.submissionState,
+            reservationState: route.reservationState,
+            reconciliationRequired: route.reconciliationRequired,
+          },
+          data: { reservationState: 'NONE' },
+        });
+        if (messageUpdate.count !== 1) {
+          throw new Error(
+            'WhatsApp reservation release compare-and-set failed',
+          );
+        }
+      }
+    }
     await this.appendStateEvent(tx, route, updated, 'RESERVATION_RELEASED', {
       safeFailureCategory: safeFailureCategory ?? null,
     });
@@ -1568,6 +1626,33 @@ export class NotificationSubmissionService {
       route.reservationState === 'CONFLICT'
     ) {
       return this.persistReconciliation(tx, route);
+    }
+
+    if (channel === 'WHATSAPP') {
+      const gates = await tx.$queryRaw<
+        Array<{ integrationEnabled: boolean; controlEnabled: boolean }>
+      >(Prisma.sql`
+        SELECT
+          integration."enabled" AS "integrationEnabled",
+          control."enabled" AS "controlEnabled"
+        FROM "WhatsAppMessage" AS message
+        JOIN "WhatsAppTenantIntegration" AS integration
+          ON integration."tenantId" = message."tenantId"
+          AND integration."id" = message."integrationId"
+        JOIN "WhatsAppDispatchControl" AS control
+          ON control."tenantId" = integration."tenantId"
+          AND control."integrationId" = integration."id"
+        WHERE message."tenantId" = ${route.tenantId}
+          AND message."customerId" = ${route.customerId}
+          AND message."routingDecisionId" = ${route.id}
+        FOR UPDATE OF integration, control
+      `);
+      if (gates.length !== 1 || gates[0]?.integrationEnabled !== true) {
+        return { status: 'DENIED', reason: 'WHATSAPP_INTEGRATION_NOT_READY' };
+      }
+      if (gates[0].controlEnabled !== true) {
+        return { status: 'DENIED', reason: 'WHATSAPP_DISPATCH_DISABLED' };
+      }
     }
 
     const now = await this.databaseNow(tx);
