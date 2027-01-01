@@ -283,6 +283,10 @@ These are recommendations only. No ruleset/branch-protection change is made by t
 
 P8-C synthetic mechanics and local evidence do not supply DPO policy, DBA backup authorization, SRE targets, durable external alert delivery, staffed tabletop evidence, named operational contacts or sign-offs. Keep P8-G **BLOCKED / NOT READY**. Keep production, live provider traffic, public ingress, external webhook acceptance, schedules/queues, operational export/deletion, and shared-data backup/restore out of scope unless separately and explicitly authorized after all applicable decisions are recorded.
 
+## Engineering verification update — not operational approval
+
+On exact commit `e67aa8fd30ea0763231a62bb9db52edaebe54082`, hosted CI run [53210442367](https://github.com/micahjatau/shopcity_LP/actions/runs/53210442367) passed all six jobs. The Integration Tests job created a task-owned ephemeral PostgreSQL 17.6 service, applied the migration chain only to that service, and verified the dedicated P8-C suite **6/6 passed, zero pending/skipped**. The full integration job also passed; its wider suite reported 41 passing and 10 skipped suites (243 passed, 120 skipped tests), which are not P8-C skips. The hosted fixture is disposed with its job. This is engineering evidence only; it does not approve any P8-C policy, evidence backup/restore, production use, messaging, schedules, external alerts or P8-G operational acceptance.
+
 ## References
 
 - `docs/release-evidence/p8-owner-decision-register-2026-12-24.md` — current P8-01–08 register and release boundary.
