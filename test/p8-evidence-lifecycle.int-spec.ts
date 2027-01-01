@@ -11,13 +11,26 @@ import { WhatsAppEvidenceLifecycleService } from '../src/modules/notifications/w
 import { WhatsAppPolicyService } from '../src/modules/notifications/whatsapp-policy.service';
 
 const rawDatabaseUrl = process.env.SHOPCITY_P8C_DATABASE_URL;
+if (rawDatabaseUrl !== undefined && rawDatabaseUrl.trim() === '') {
+  throw new Error('P8-C integration database URL must not be empty');
+}
+if (process.env.GITHUB_ACTIONS === 'true' && rawDatabaseUrl === undefined) {
+  throw new Error('P8-C integration database is required in hosted CI');
+}
 const enabled = rawDatabaseUrl !== undefined;
 if (rawDatabaseUrl) {
   const target = new URL(rawDatabaseUrl);
+  const localTaskFixture =
+    target.hostname === '172.31.253.2' && target.port === '5432';
+  const hostedCiFixture =
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.env.CI === 'true' &&
+    process.env.SHOPCITY_P8C_CI_FIXTURE === 'github-actions-postgres-v1' &&
+    target.hostname === '127.0.0.1' &&
+    target.port === '5432';
   if (
     process.env.SHOPCITY_P8C_DISPOSABLE !== 'YES' ||
-    target.hostname !== '172.31.253.2' ||
-    target.port !== '5432' ||
+    (!localTaskFixture && !hostedCiFixture) ||
     target.username !== 'p8c_test' ||
     target.pathname !== '/shopcity_p8c_test'
   ) {
